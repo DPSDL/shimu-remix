@@ -21,7 +21,7 @@ function show(j) {
   const { cast } = presenter(j.host);
   const n = j.shots.filter((x) => x.clip).length;
   stage.hidden = false;
-  stage.innerHTML = `<h2>${cast[1]} × 阿禾 · ${safe(j.status)}</h2><p>已完成 ${n} / 8 镜　·　30 秒　·　9:16　·　AI 双人配音</p><progress max="8" value="${n}"></progress><div class="takes">${j.shots.map((s, i) => `<span>0${i + 1} ${cast[i]} · ${timing[i]}s<br>${safe(s.stage)}</span>`).join("")}</div>`;
+  stage.innerHTML = `<h2>${cast[1]} × 阿禾 · ${safe(j.status)}</h2><p>动态画面 ${n} / 8 镜　·　30 秒　·　9:16　·　AI 双人配音</p><progress max="8" value="${n}"></progress><div class="takes">${j.shots.map((s, i) => `<span>0${i + 1} ${cast[i]} · ${timing[i]}s<br>${safe(s.stage)}</span>`).join("")}</div>`;
   const link = document.createElement("a");
   link.textContent = "本机进度与回看链接 ↗";
   link.href =
@@ -32,7 +32,7 @@ function show(j) {
   if (j.output || j.preview) {
     const url = "/media/" + encodeURIComponent(j.output || j.preview);
     if (!j.output)
-      stage.innerHTML += `<p>配音预览 · ${n} 镜为 Muse 动态画面，其余为分镜参考图。参考图不计入生成完成数。</p>`;
+      stage.innerHTML += `<p>配音预览 · ${n} 镜为 Muse 动态画面，静帧补位：${j.shots.flatMap((s, i) => (s.clip ? [] : [i + 1])).join("、")} 镜。参考图不计入生成完成数。</p>`;
     stage.innerHTML += `<video controls playsinline preload="metadata" src="${url}"></video><a class="compact" download="拾幕-双人科普.mp4" href="${url}">下载 30 秒${j.output ? "成片" : "预览"}</a><p>发布前请核对人物、商品、知识表述和配音。</p>`;
   }
   if ((j.output || j.preview) && j.shots.every((s) => s.image && s.line)) {
@@ -187,28 +187,43 @@ export async function prepare(s, spec, showDialog, dialog) {
   showDialog(
     "确认 8 镜配音成片",
     `<p>${safe(s.title)} · 30 秒</p>
- <img class="boards" src="${host.image}" alt="栏目人物及咖啡店参考图">
- <p>${fixed ? "本片使用上方八张分镜首帧。" : "上图仅为栏目参考。前五镜复用栏目人物，后三镜使用你的商品图。可逐镜替换首帧。"} 阿禾女声，${host.name}男声。AI 可能改变外观，需验片。</p>
+ <div class="references" aria-label="八镜首帧预览"></div>
+ <p>${fixed ? "本片使用上方八张分镜首帧。" : "默认前五镜使用栏目人物，后三镜使用商品图。逐镜替换后，请核对上方首帧。"} 阿禾女声，${host.name}男声。AI 可能改变外观，需验片。</p>
  <details><summary>逐镜预览台词与替换参考图</summary>${s.shots.map((x, i) => `<label>0${i + 1} · ${cast[i]}　${safe(x.line)}<input type="file" accept="image/jpeg,image/png,image/webp" data-ref="${i}"></label>`).join("")}</details>
  <p>将发送对白至 OpenAI，发送参考图与动作至 Muse。最多 8 次语音和 8 次视频生成，按量计费。${muse.plain ? "当前为公网 HTTP，密钥及素材存在被截获风险。" : ""}</p><button class="primary" id="produce">确认付费生成 30 秒视频</button>`,
   );
-  const previews = dialog.querySelector(".boards");
-  if (!fixed || s.productFirst) {
-    const box = document.createElement("div");
-    box.className = "references";
-    for (const i of sources) {
-      const thumb = document.createElement("span");
-      if (i !== null) {
-        thumb.style.backgroundImage = "url(" + host.image + ")";
-        thumb.style.backgroundPosition = framePosition(i);
-      } else
+  const box = dialog.querySelector(".references");
+  for (const [index, i] of sources.entries()) {
+    const thumb = document.createElement("span");
+    if (i !== null) {
+      thumb.style.backgroundImage = "url(" + host.image + ")";
+      thumb.style.backgroundPosition = framePosition(i);
+    } else
+      thumb.style.background =
+        "url(/media/" +
+        encodeURIComponent(spec.photo) +
+        ") center/contain no-repeat #f6f7fa";
+    const input = dialog.querySelector('[data-ref="' + index + '"]');
+    const initial = thumb.style.cssText;
+    let url;
+    input.onchange = () => {
+      if (url) URL.revokeObjectURL(url);
+      thumb.style.cssText = initial;
+      const ref = input.files[0];
+      if (ref) {
+        url = URL.createObjectURL(ref);
         thumb.style.background =
-          "url(/media/" +
-          encodeURIComponent(spec.photo) +
-          ") center/contain no-repeat #f6f7fa";
-      box.append(thumb);
-    }
-    previews.replaceWith(box);
+          "url(" + url + ") center/contain no-repeat #f6f7fa";
+      }
+    };
+    dialog.addEventListener(
+      "close",
+      () => {
+        if (url) URL.revokeObjectURL(url);
+      },
+      { once: true },
+    );
+    box.append(thumb);
   }
 
   dialog.querySelector("#produce").onclick = async (e) => {

@@ -209,9 +209,11 @@ async function execute(j, h, mode) {
             if (result.status === "failed") {
               s.failed = true;
               throw Error(
-                result.limit
-                  ? "Muse 当日额度不足"
-                  : "Muse 任务失败，未自动重建",
+                result.limit === "weekly"
+                  ? "Muse 本周视频额度不足"
+                  : result.limit
+                    ? "Muse 当日额度不足"
+                    : "Muse 任务失败，未自动重建",
               );
             }
             if (result.id && !s.remote) {

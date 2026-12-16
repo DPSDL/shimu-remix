@@ -133,6 +133,12 @@ export async function download(cfg, path, dest) {
 const locks = new Set();
 const validTask = (t) =>
   typeof t === "string" && /^[a-z0-9_-]{1,180}$/i.test(t);
+export function videoLimit(error) {
+  const message = typeof error === "string" ? error : error?.message;
+  if (/weekly video generation limit/i.test(message)) return "weekly";
+  return /daily video generation limit/i.test(message);
+}
+
 export async function videoTask(input, helpers) {
   const cfg = settings();
   if (!cfg.enabled && !(cfg.plain && input?.confirmPlain === true))
@@ -182,7 +188,7 @@ export async function videoTask(input, helpers) {
         task.status,
       )
     ) {
-      state.limit = /daily video generation limit/i.test(task.error || "");
+      state.limit = videoLimit(task.error);
       state.failed = "Muse 任务 " + state.id + " 未成功，请在网关查看原因";
       await persist(state);
       return { status: "failed", id: state.id, limit: state.limit };

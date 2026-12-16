@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makePayload, mediaUrl } from "../muse.mjs";
+import { makePayload, mediaUrl, videoLimit } from "../muse.mjs";
 const base = "https://muse.example/v1";
 test("相对和绝对媒体地址都必须匹配当前网关", () => {
   const url = base + "/media/output.mp4";
@@ -30,4 +30,14 @@ test("逐镜图生视频传入参考图与比例，时长向上取整", () => {
     assert.equal(data.size, "9:16");
     assert.match(data.prompt, /展示耳机/);
   }
+});
+
+test("区分 Muse 周额度、日额度和普通失败", () => {
+  assert.equal(
+    videoLimit("Muse: You’ve reached your weekly video generation limit."),
+    "weekly",
+  );
+  assert.equal(videoLimit({ message: "Daily video generation limit" }), true);
+  assert.equal(videoLimit("timeout"), false);
+  assert.equal(videoLimit(null), false);
 });
