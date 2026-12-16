@@ -1,3 +1,4 @@
+import { library } from "./works.mjs";
 import { archive, inspect, master } from "./factory.mjs";
 import { auditFrames } from "./ai.mjs";
 import { beat } from "./beat.mjs";
@@ -15,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 await mkdir(".data", { recursive: true });
+const works = library(".data");
 const port = Number(process.env.PORT || 4386),
   host = "127.0.0.1:" + port;
 const types = {
@@ -487,6 +489,12 @@ http
       const u = new URL(req.url, "http://" + host),
         path = u.pathname;
       res.setHeader("X-Content-Type-Options", "nosniff");
+      if (req.method === "GET" && path === "/works") {
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("Cache-Control", "no-store");
+        res.end(JSON.stringify(await works.list()));
+        return;
+      }
       if (req.method === "GET" && path === "/models") {
         res.setHeader("Content-Type", "application/json");
         res.setHeader("Cache-Control", "no-store");
@@ -532,7 +540,11 @@ http
         if (path === "/rhythm" || path === "/kinetic") {
           res.setHeader("Content-Type", "application/json");
           if (path === "/kinetic")
-            res.end(JSON.stringify(await kinetic(req, u)));
+            res.end(
+              JSON.stringify(
+                await works.publish(await kinetic(req, u), req.headers),
+              ),
+            );
           else {
             const file = media(u.searchParams.get("video"));
             check(/\.(mp4|webm|mov)$/.test(file));
@@ -579,7 +591,7 @@ http
         check(path === "/upload" || path === "/render");
         const result = await (path === "/upload"
           ? upload(req, u)
-          : render(req));
+          : render(req).then((r) => works.publish(r, req.headers)));
         res.setHeader("Content-Type", "application/json");
         res.end(JSON.stringify(result));
         return;

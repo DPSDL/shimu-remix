@@ -39,18 +39,45 @@ function page(id) {
     .querySelectorAll(".tab")
     .forEach((b) => b.classList.toggle("active", b.dataset.page === id));
   document.querySelectorAll("video").forEach((v) => v.pause());
-  if (id === "works") {
-    const films = get("films");
-    $("#library").innerHTML = films.length
-      ? films
-          .map(
-            (f) =>
-              `<div class="record"><video controls playsinline preload="metadata" src="${fileUrl(f.id)}"></video><b>${esc(f.name)}</b><small>${esc(f.at)}</small><a href="${fileUrl(f.id)}" download="${esc(f.name)}">下载 MP4</a><a href="/studio.html?project=${encodeURIComponent(f.snapshot.id)}">打开项目</a></div>`,
-          )
-          .join("")
-      : "还没有成片，先上传一组素材试试。";
-  }
+  history.replaceState(
+    null,
+    "",
+    id === "works" ? "#works" : location.pathname + location.search,
+  );
+  if (id === "works") showWorks();
   window.scrollTo(0, 0);
+}
+let libraryRequest = 0;
+async function showWorks() {
+  const request = ++libraryRequest;
+  const box = $("#library");
+  box.textContent = "正在读取作品…";
+  const films = new Map();
+  let warning = "";
+  try {
+    const r = await fetch("/works", { cache: "no-store" });
+    if (!r.ok) throw Error();
+    for (const f of await r.json()) films.set(f.id, f);
+  } catch {
+    warning = "云端作品暂时无法读取，请刷新重试。";
+  }
+  if (request !== libraryRequest) return;
+  try {
+    for (const f of get("films")) {
+      const cloud = films.get(f.id);
+      films.set(f.id, cloud ? { ...cloud, snapshot: f.snapshot } : f);
+    }
+  } catch {
+    warning += "本机记录无法读取。";
+  }
+  box.innerHTML =
+    warning +
+    ([...films.values()]
+      .map(
+        (f) =>
+          `<div class="record"><video controls playsinline preload="metadata" src="${fileUrl(f.id)}"></video><b>${esc(f.name)}</b><small>${f.created ? "云端 · " + esc(new Date(f.created).toLocaleString()) : esc(f.at)}</small><a href="${fileUrl(f.id)}" download="${esc(f.name)}">下载 MP4</a>${f.ref ? `<a href="${fileUrl(f.ref)}" target="_blank" rel="noopener">查看原片</a>` : ""}${f.snapshot?.id ? `<a href="/studio.html?project=${encodeURIComponent(f.snapshot.id)}">打开项目</a>` : ""}</div>`,
+      )
+      .join("") || (warning ? "" : "还没有成片，先上传一组素材试试。"));
 }
 function message(msg = "") {
   $("#error").hidden = !msg;
@@ -129,10 +156,10 @@ for (const kind of ["ref", "goods"]) {
     choose(kind, [...e.dataTransfer.files]);
   };
 }
-async function post(path, body) {
+async function post(path, body, headers = {}) {
   const r = await fetch(path, {
     method: "POST",
-    headers: { "x-shimu": "1" },
+    headers: { "x-shimu": "1", ...headers },
     body,
   });
   if (!r.ok) throw Error(await r.text());
@@ -639,9 +666,21 @@ async function finish(p, steps, model) {
           false,
         ),
       }));
-  const { id } = p.rhythm
+  const name =
+    p.name +
+    (filled
+      ? "-补齐预览.mp4"
+      : p.videoModel
+        ? "-Muse视频.mp4"
+        : "-复刻样片.mp4");
+  const exportWork = (path, body) =>
+    post(path, body, {
+      "x-work-name": encodeURIComponent(name.slice(0, 160)),
+      "x-work-ref": source.id,
+    });
+  const { id, saved } = p.rhythm
     ? await renderKinetic(p, {
-        post,
+        post: exportWork,
         progress: (value) => {
           steps[2] =
             value === 100
@@ -650,20 +689,13 @@ async function finish(p, steps, model) {
           progress(steps, 2);
         },
       })
-    : await post("/render", JSON.stringify(shots));
+    : await exportWork("/render", JSON.stringify(shots));
   const r = p.rhythm;
   const summary = r
     ? `<p class="analysis"><b>${templateName(r.style)} · ${r.bpm} BPM · ${r.detected ? "参考片节拍" : "内置节奏"}</b><br>检测到 ${source.cuts.length} 段，按节拍编排为 ${shots.length} 镜。使用原创合成配乐，<button type="button" id="unmute" class="link">开启声音重播</button></p>`
     : "";
 
-  const name =
-      p.name +
-      (filled
-        ? "-补齐预览.mp4"
-        : p.videoModel
-          ? "-Muse视频.mp4"
-          : "-复刻样片.mp4"),
-    url = fileUrl(id);
+  const url = fileUrl(id);
   $("#result").innerHTML =
     `<button data-page="create" class="link">← 返回换素材</button><div class="box"><video src="${url}" playsinline controls autoplay muted></video><div><small>${r ? templateName(r.style) : filled ? "商品图补齐预览" : p.videoModel ? "Muse Video 动态样片" : "图文样片"}　·　${source.duration.toFixed(1)} 秒　·　9:16</small><h2>${esc(p.name)}</h2>${summary || `<p>原片检测到 ${source.cuts.length} 段，${source.cuts.length !== shots.length ? "长镜头按时长等分，" : ""}使用 ${new Set(p.shots.map((s) => s.productIndex)).size} / ${pics.length} 张商品图，编排为 ${shots.length} 个镜头。点击分镜定位。</p>`}${model ? `<p class="analysis"><b>${esc(model)} · 抽取 ${p.adaptation.sampled.length} 帧</b><br>${esc(p.adaptation.summary)}${p.adaptation.warnings.length ? "　镜头 " + esc(p.adaptation.warnings.join("、")) + " 的字幕含未确认卖点，已留空。" : ""}</p>` : ""}<ol>${p.shots.map((s, n) => `<li><button data-time="${s.start}"><img width="42" height="42" src="${fileUrl(pics[s.productIndex].id)}" alt="商品图 ${s.productIndex + 1}"><small>${s.start.toFixed(1)}–${s.end.toFixed(1)}s</small>${esc(s.title)}　${esc(s.caption ?? s.line)}</button></li>`).join("")}</ol><p>${r ? "进入精修可修改分镜，再选「导出卡点样片」保留模板与配乐。" : filled ? "Muse 成功 " + dynamic + " 镜，商品图静音补齐 " + filled + " 镜。请核对画面和声音。" : p.videoModel ? (p.shots.every((s) => s.clip.originalAudio) ? "已保留 Muse 原声音轨，请开启播放器声音核对台词。" : "部分镜头没有返回原声音轨，请检查声音。") : model ? "已用 GPT 改编分镜和字幕。画面为商品图编排，进入精修查看原片分析及 Muse 提示词，发布前请核对商品事实。" : "本机模板沿用剪辑节奏。可进入精修改写剧情或准备 Muse 素材。"}</p><a class="primary" download="${esc(name)}" href="${url}">下载样片 MP4</a><a class="secondary" href="/studio.html?project=${p.id}">继续精修</a><p id="warning"></p></div></div>`;
   try {
@@ -684,6 +716,8 @@ async function finish(p, steps, model) {
   } catch {
     $("#warning").textContent = "本机存储空间不足，请直接下载样片。";
   }
+  if (saved === false)
+    $("#warning").textContent = "云端作品登记失败，请下载样片保存。";
   page("result");
 }
 $("#maker").onsubmit = (e) => {
@@ -728,3 +762,5 @@ document.addEventListener("click", (e) => {
     v.play().catch(() => {});
   }
 });
+
+if (location.hash === "#works") page("works");
