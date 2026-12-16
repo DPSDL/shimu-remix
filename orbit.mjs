@@ -6,6 +6,8 @@ import {
   foamDemo,
   assertFocus,
   storyboardCard,
+  foamSection,
+  reviewGrids,
   fixed,
 } from "./staging.mjs";
 import { randomUUID } from "node:crypto";
@@ -230,18 +232,20 @@ export async function writeOrbit(j, h, ask = sciencePlan) {
     }
   }
 }
-async function review(j, h, dynamic = false) {
+export async function review(j, h, dynamic = false) {
   const images = [await h.frame(j.photo)];
   if (dynamic) {
     images.push(
       "data:image/png;base64," +
         (await readFile("public/orbit.png")).toString("base64"),
     );
-    for (const sheet of j.sheets)
-      images.push(
-        "data:image/jpeg;base64," +
-          (await readFile(h.media(sheet))).toString("base64"),
-      );
+    if (j.clean?.length === 22) images.push(...(await reviewGrids(j, h)));
+    else
+      for (const sheet of j.sheets)
+        images.push(
+          "data:image/jpeg;base64," +
+            (await readFile(h.media(sheet))).toString("base64"),
+        );
   }
   const { warnings } = await sciencePlan(
     j.model,
@@ -249,7 +253,7 @@ async function review(j, h, dynamic = false) {
     identity +
       (j.play.layout === "inset"
         ? fixed +
-          "检查开头是否在讲商品本身，剔除只与旁边的道具有关的选题。检验人物的站位和动作衔接，留意上一镜落点，注意特写裁切与示意画面可暂时不出现角色。实际商品在分格裁切后另行合成，拼版上不得再画包装。"
+          "检查开头是否在讲商品本身，剔除只与旁边的道具有关的选题。检验人物的站位和动作衔接，留意上一镜落点，注意特写裁切与示意画面可暂时不出现角色。核对最终分镜卡时，商品仅出现在第11镜起的右下独立下栏。对白按起句镜号跨镜显示，接上句时不重复发声。"
         : "") +
       (dynamic
         ? "依次是商品、角色设定、六张按行阅读的2×2分镜，末页只看上排。核对分格错位、身份、服装、布景、手势衔接、错误商品与提前露出。"
@@ -409,6 +413,8 @@ export function orbitQueue(dir, h, overrides = {}) {
         ensure(pics.length === (k === 5 ? 2 : 4), "分镜图数量异常");
         if (inset) {
           // Use undecorated panels as continuity references. Never feed captions back into generation.
+          if (k === 2 && j.info.theme === "foam")
+            await foamSection(h.media(pics[3]));
           const cards = [];
           for (const [i, id] of pics.entries()) {
             const target = randomUUID() + ".jpg";

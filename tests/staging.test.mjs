@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import {
+  foamSection,
   frameBox,
   direct,
   focus,
@@ -95,7 +96,7 @@ test("同一商品在不同背景的竖屏上固定展示，左上区域保留",
     ctx.drawImage(await loadImage(pic), 0, 0);
     const px = (x, y) => ctx.getImageData(x, y, 1, 1).data;
     assert.ok(px(352, 659)[0] > 235 && px(352, 659)[1] < 20);
-    assert.equal(px(50, 350)[0] > 100, bg === "#fff");
+    assert.equal(px(150, 350)[0] > 100, bg === "#fff");
   }
 });
 
@@ -125,7 +126,24 @@ test("横向双人和竖向特写均保持源图比例，不截断任一边", ()
       box.x >= 0 &&
         box.y >= 0 &&
         box.x + box.width <= 432.01 &&
-        box.y + box.height <= 768.01,
+        box.y + box.height <= 548.01,
     );
   }
+});
+
+test("泡膜水层夹在两排亲水头之间，下栏不遮挡原理", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "diagram-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, "diagram.jpg");
+  await foamSection(path);
+  const img = await loadImage(path),
+    ctx = createCanvas(864, 972).getContext("2d");
+  ctx.drawImage(img, 0, 0);
+  const pixel = (y) => ctx.getImageData(36, y, 1, 1).data;
+  for (const d of [-1, 1]) {
+    const head = pixel(486 + d * 96),
+      tail = pixel(486 + d * 120);
+    assert.ok(head[1] > head[0] && tail[0] > tail[2]);
+  }
+  assert.ok(frameBox(864, 972).height < 550);
 });

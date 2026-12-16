@@ -49,6 +49,15 @@ export const foamSources = [
     checked: "2026-12-17",
     editorial: true,
   },
+  {
+    title: "Cellular Soap Opera · Exploratorium",
+    url: "https://www.exploratorium.edu/snacks/cellular-soap-opera",
+    fact: "泡膜中分子的亲水头朝水层，疏水尾朝空气。",
+    quote:
+      "The hydrophilic (water-loving) heads of the soap molecules point inward toward the water layer",
+    checked: "2026-12-17",
+    editorial: true,
+  },
 ];
 export function focus(info) {
   if (toothpaste(info.name))
@@ -64,7 +73,7 @@ export function focus(info) {
   return { ...info, topics, theme: "direct" };
 }
 export const fixed =
-  "两人保持同一站位和身体朝向，允许自然低头、侧脸对话和眼神移动，阿禾在画面左，岚博士在画面右，不换位不越轴。角色不持有、不转交目标商品，不画包装。第11镜起由系统在画面右下叠加同一张商品原图，位置大小固定。右下三分之一区域只留背景。场景固定，先交代道具的位置、谁在操作，再保持同一手同一方向，操作后回到明确落点。镜头外的物体保留原位。";
+  "两人保持同一站位和身体朝向，允许自然低头、侧脸对话和眼神移动，阿禾在画面左，岚博士在画面右，不换位不越轴。角色不持有、不转交目标商品，不画包装。第11镜起由系统在画面右下叠加同一张商品原图，位置大小固定。商品窗属于独立下栏，不遮挡上方剧情画面。场景固定，先交代道具的位置、谁在操作，再保持同一手同一方向，操作后回到明确落点。镜头外的物体保留原位。";
 const sequence = [
   [
     "泡沫里的疑问",
@@ -130,14 +139,14 @@ const sequence = [
   [
     "看泡膜",
     "投影特写",
-    "一颗透明气泡的弧形边缘放大，薄膜上排列青色的表面活性剂分子示意。",
+    "泡膜截面示意，亲水头朝水层，疏水尾朝向两侧空气。",
     "晶莹轻响",
   ],
   ["追问薄膜", "阿禾近景", "阿禾歪头，目光从投影转向右侧岚博士。", "轻短停顿"],
   [
     "解释表面张力",
     "岚博士中近景",
-    "岚博士看向左下的气泡示意，薄膜弧线松弛延展，她轻轻点头解释，不举手。",
+    "岚博士看向画面外的投影，轻轻点头解释，不举手。",
     "低音铺底",
   ],
   [
@@ -282,13 +291,13 @@ if (process.platform === "linux")
 export function frameBox(w, h) {
   const ratio = w / h;
   // A card has room for a landscape two-shot without cutting off either face.
-  const height = Math.min(768, 432 / ratio),
+  const height = Math.min(544, 432 / ratio),
     width = height * ratio;
   return {
     width,
     height,
     x: (432 - width) / 2,
-    y: Math.max(0, Math.min((768 - height) * 0.36, 540 - height)),
+    y: Math.max(0, Math.min((768 - height) * 0.36, 548 - height)),
   };
 }
 export async function storyboardCard(play, i, src, photo, path) {
@@ -301,6 +310,22 @@ export async function storyboardCard(play, i, src, photo, path) {
   const font = '"OrbitCN","PingFang SC",sans-serif';
   ctx.fillStyle = "#102228";
   ctx.fillRect(0, 0, 432, 768);
+  if (x > 0.5) {
+    ctx.save();
+    ctx.filter = "blur(16px)";
+    ctx.globalAlpha = 0.62;
+    const s = 470 / img.width;
+    ctx.drawImage(
+      img,
+      -19,
+      y + (height - img.height * s) / 2,
+      470,
+      img.height * s,
+    );
+    ctx.restore();
+    ctx.fillStyle = "#102228";
+    ctx.fillRect(0, 550, 432, 218);
+  }
   ctx.drawImage(img, x, y, width, height);
   const shade = (from, to) => {
     const g = ctx.createLinearGradient(0, from, 0, to);
@@ -311,9 +336,9 @@ export async function storyboardCard(play, i, src, photo, path) {
   };
   if (y < 70) shade(110, 0);
   if (y + height > 530) {
-    shade(478, 638);
+    shade(490, 550);
     ctx.fillStyle = "rgba(9,25,30,0.98)";
-    ctx.fillRect(0, 638, 432, 130);
+    ctx.fillRect(0, 550, 432, 218);
   }
   ctx.fillStyle = "#90efd5";
   ctx.font = "bold 15px " + font;
@@ -357,4 +382,65 @@ export async function storyboardCard(play, i, src, photo, path) {
   if (i >= 10) badge(ctx, await loadImage(photo));
   await writeFile(path + ".part", await canvas.encode("jpeg", 96));
   await rename(path + ".part", path);
+}
+
+// Cross section of a free liquid film with air on both sides. Hydrophilic heads face the water.
+export async function foamSection(path) {
+  const canvas = createCanvas(864, 972),
+    c = canvas.getContext("2d");
+  const g = c.createLinearGradient(0, 0, 0, 972);
+  g.addColorStop(0, "#142637");
+  g.addColorStop(0.5, "#184a69");
+  g.addColorStop(1, "#142637");
+  c.fillStyle = g;
+  c.fillRect(0, 0, 864, 972);
+  c.fillStyle = "#217e9e";
+  c.fillRect(0, 378, 864, 216);
+  c.lineCap = "round";
+  for (const d of [-1, 1]) {
+    for (let n = 0; n < 12; n++) {
+      const x = 36 + 72 * n,
+        y = 486 + d * 96;
+      c.beginPath();
+      c.moveTo(x, y);
+      for (let i = 1; i <= 6; i++)
+        c.lineTo(x + (i % 2 ? 8 : -8), y + d * i * 16);
+      c.strokeStyle = "#ffd68a";
+      c.lineWidth = 7;
+      c.stroke();
+      c.beginPath();
+      c.arc(x, y, 20, 0, 2 * Math.PI);
+      c.fillStyle = "#83faef";
+      c.fill();
+    }
+  }
+  c.textAlign = "center";
+  const font = '"OrbitCN","PingFang SC",sans-serif';
+  c.fillStyle = "white";
+  c.font = "bold 46px " + font;
+  c.fillText("泡膜截面示意", 432, 92);
+  c.font = "36px " + font;
+  for (const y of [224, 761]) c.fillText("空气", 432, y);
+  c.fillText("水层", 432, 498);
+  c.fillStyle = "#83faef";
+  c.fillText("●  亲水头朝水层", 228, 892);
+  c.fillStyle = "#ffd68a";
+  c.fillText("∿  疏水尾朝空气", 632, 892);
+  await writeFile(path, await canvas.encode("jpeg", 96));
+}
+export async function reviewGrids(j, h) {
+  const urls = [];
+  for (let k = 0; k < j.panels.length; k += 4) {
+    const page = createCanvas(864, 1536),
+      ctx = page.getContext("2d");
+    for (const [i, id] of j.panels.slice(k, k + 4).entries()) {
+      const image = await loadImage(h.media(id));
+      ctx.drawImage(image, (i % 2) * 432, Math.floor(i / 2) * 768, 432, 768);
+    }
+    urls.push(
+      "data:image/jpeg;base64," +
+        (await page.encode("jpeg", 90)).toString("base64"),
+    );
+  }
+  return urls;
 }
