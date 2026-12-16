@@ -1,0 +1,281 @@
+import http from "node:http";
+import { spawn } from "node:child_process";
+import { createReadStream, createWriteStream } from "node:fs";
+import { stat, mkdir, rm, writeFile, rename } from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+process.chdir(fileURLToPath(new URL(".", import.meta.url)));
+await mkdir(".data", { recursive: true });
+const port = Number(process.env.PORT || 4386),
+  host = "127.0.0.1:" + port;
+const types = {
+  html: "text/html; charset=utf-8",
+  css: "text/css",
+  mjs: "text/javascript",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  m4a: "audio/mp4",
+};
+function check(ok, msg = "参数错误") {
+  if (!ok) throw Error(msg);
+}
+function media(id) {
+  check(
+    /^[a-f0-9-]{36}\.(mp4|mov|webm|png|jpg|jpeg|webp|mp3|wav|m4a)$/.test(id),
+  );
+  return ".data/" + id;
+}
+function run(binary, args) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(binary, args, {
+      timeout: 180000,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "",
+      err = "";
+    proc.stdout.on("data", (b) => (out += b));
+    proc.stderr.on("data", (b) => (err = (err + b).slice(-100000)));
+    proc.on("error", () => reject(Error("请安装 FFmpeg 和 ffprobe")));
+    proc.on("close", (code) => {
+      if (code !== 0) {
+        console.error(err.slice(-500));
+        reject(Error("媒体处理失败，请检查格式、时长和文件完整性"));
+      } else resolve(out + err);
+    });
+  });
+}
+function input(path) {
+  return [
+    "-protocol_whitelist",
+    "file",
+    "-format_whitelist",
+    "mov,matroska,webm,image2,png_pipe,jpeg_pipe,webp_pipe,wav,mp3",
+    "-i",
+    path,
+  ];
+}
+async function probe(path) {
+  return JSON.parse(
+    await run("ffprobe", [
+      "-v",
+      "error",
+      "-show_entries",
+      "stream=codec_type:format=duration",
+      "-of",
+      "json",
+      ...input(path),
+    ]),
+  );
+}
+async function upload(req, url) {
+  const id = randomUUID() + "." + url.searchParams.get("ext"),
+    path = media(id);
+  try {
+    await pipeline(req, createWriteStream(path, { flags: "wx" }));
+    const info = await probe(path),
+      duration = Number(info.format.duration) || 0;
+    const kind = /\.(png|jpe?g|webp)$/.test(id)
+      ? "image"
+      : /\.(mp3|wav|m4a)$/.test(id)
+        ? "audio"
+        : "video";
+    check(
+      info.streams.some(
+        (s) => s.codec_type === (kind === "audio" ? "audio" : "video"),
+      ),
+      "格式与扩展名不符",
+    );
+    check(kind === "image" || duration > 0, "无法读取时长");
+    const cuts = [0];
+    if (url.searchParams.has("detect")) {
+      check(
+        kind === "video" && duration >= 1 && duration <= 360,
+        "参考片支持 1 至 360 秒视频",
+      );
+      const log = await run("ffmpeg", [
+        "-hide_banner",
+        "-nostats",
+        ...input(path),
+        "-an",
+        "-vf",
+        "fps=8,scale=192:-2,scdet=threshold=9",
+        "-f",
+        "null",
+        "-",
+      ]);
+      for (const m of log.matchAll(/lavfi.scd.time: ([\d.]+)/g)) {
+        let t = +m[1];
+        if (t - cuts.at(-1) >= 0.75 && duration - t >= 0.75 && cuts.length < 80)
+          cuts.push(t);
+      }
+    }
+    return { id, duration: kind === "image" ? 0 : duration, kind, cuts };
+  } catch (e) {
+    await rm(path, { force: true });
+    throw e;
+  }
+}
+let rendering = false;
+async function render(req) {
+  check(!rendering, "已有导出任务，请稍后再试");
+  rendering = true;
+  const dir = ".data/" + randomUUID();
+  try {
+    await mkdir(dir);
+    let buf = [];
+    for await (const part of req) buf.push(part);
+    const shots = JSON.parse(Buffer.concat(buf));
+    check(Array.isArray(shots) && shots.length && shots.length <= 100);
+    let list = "",
+      total = 0;
+    for (const [i, s] of shots.entries()) {
+      const t = s.seconds;
+      total += t;
+      check(
+        Number.isFinite(t) && t >= 0.25 && total <= 600,
+        "每段至少 0.25 秒，全片最长 600 秒",
+      );
+      const png = dir + "/" + i + ".png";
+      check(/^data:image\/png;base64,/.test(s.overlay));
+      await writeFile(png, Buffer.from(s.overlay.split(",")[1], "base64"));
+      const clip = s.clip ? media(s.clip) : null;
+      const args = ["-hide_banner", "-loglevel", "error"];
+      let audio = null,
+        layer = 0;
+      if (clip) {
+        const meta = await probe(clip);
+        if (!/(png|jpe?g|webp)$/.test(clip)) {
+          check(+meta.format.duration + 0.04 >= t, "视频过短，请调整镜头时长");
+          if (meta.streams.some((x) => x.codec_type === "audio")) audio = 0;
+        } else args.push("-loop", "1");
+        args.push(...input(clip));
+        layer = 1;
+      }
+      args.push("-loop", "1", "-i", png);
+      if (s.voice) {
+        args.push(...input(media(s.voice)));
+        audio = layer + 1;
+      }
+      if (audio === null) {
+        args.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
+        audio = layer + 1;
+      }
+      const filter = clip
+        ? "[0:v]scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,tpad=stop_mode=clone:stop_duration=0.1[bg];[bg][1:v]overlay=shortest=1[v]"
+        : "[0:v]fps=25[v]";
+      args.push(
+        "-filter_complex",
+        filter,
+        "-map",
+        "[v]",
+        "-map",
+        audio + ":a:0",
+        "-af",
+        "apad",
+        "-t",
+        String(t),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        dir + "/" + i + ".mp4",
+      );
+      await run("ffmpeg", args);
+      list += "file " + i + ".mp4\n";
+    }
+    await writeFile(dir + "/list", list);
+    await run("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-f",
+      "concat",
+      "-safe",
+      "1",
+      "-i",
+      dir + "/list",
+      "-c",
+      "copy",
+      "-movflags",
+      "+faststart",
+      dir + "/out.mp4",
+    ]);
+    const id = randomUUID() + ".mp4";
+    await rename(dir + "/out.mp4", media(id));
+    return { id };
+  } finally {
+    rendering = false;
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+http
+  .createServer(async (req, res) => {
+    try {
+      check(req.headers.host === host, "仅允许本机访问");
+      const u = new URL(req.url, "http://" + host),
+        path = u.pathname;
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      if (req.method === "POST") {
+        check(
+          req.headers.origin === "http://" + host &&
+            req.headers["x-shimu"] === "1",
+        );
+        check(
+          Number(req.headers["content-length"]) <=
+            (path === "/upload" ? 320 : 40) * 1024 ** 2,
+          "上传文件过大",
+        );
+        check(path === "/upload" || path === "/render");
+        const result = await (path === "/upload"
+          ? upload(req, u)
+          : render(req));
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(result));
+        return;
+      }
+      check(req.method === "GET" || req.method === "HEAD");
+      const name = path === "/" ? "index.html" : path.slice(1);
+      const f = path.startsWith("/media/")
+        ? media(path.slice(7))
+        : /^[a-z]+\.(html|mjs|css)$/.test(name)
+          ? "public/" + name
+          : null;
+      check(f, "不存在");
+      const { size } = await stat(f);
+      const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
+      const start = range ? +range[1] : 0,
+        end = range && range[2] ? Math.min(size - 1, +range[2]) : size - 1;
+      check(start <= end);
+      if (range) {
+        res.statusCode = 206;
+        res.setHeader(
+          "Content-Range",
+          "bytes " + start + "-" + end + "/" + size,
+        );
+      }
+      res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("Content-Length", end - start + 1);
+      res.setHeader("Content-Type", types[f.split(".").pop()]);
+      if (req.method === "HEAD") res.end();
+      else createReadStream(f, { start, end }).pipe(res);
+    } catch (e) {
+      res.statusCode = 400;
+      res.end(e.code ? "文件不可用" : e.message);
+    }
+  })
+  .listen(port, "127.0.0.1", () => console.log("拾幕 http://" + host));
