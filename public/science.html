@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>拾幕 · 外星人科普带货</title>
+    <link rel="stylesheet" href="/home.css" />
+    <link rel="stylesheet" href="/science.css" />
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="/" class="brand" aria-label="拾幕首页"
+          ><svg width="33" height="33" viewBox="0 0 32 32">
+            <path d="M5 4h12l-6 11H0zM21 4h10L19 28H8z" fill="#6843ec" />
+            <path d="M1 19h7l-5 9H1zM26 17l5 11H20z" fill="#a78bff" /></svg
+          >拾幕</a
+        >
+        <a class="tab" href="/">爆款复刻</a
+        ><a class="tab active" href="/factory.html">批量复刻</a>
+        <a class="tab" href="/#works">我的作品</a>
+      </nav>
+    </header>
+
+    <main>
+      <div class="headline">
+        <small>拾幕原创栏目　 /　第一季</small>
+        <h1>外星人科普带货</h1>
+        <p>从一个生活误会讲起，让商品在第 24 秒登场。</p>
+      </div>
+      <section class="intro">
+        <div class="cast">
+          <a href="/orbit.png" target="_blank" rel="noopener"
+            ><img src="/orbit.png" alt="阿禾和岚博士的表情与三视图"
+          /></a>
+          <div><b>阿禾</b>　替观众追问　 <b>岚博士</b>　用演示解惑</div>
+        </div>
+        <form id="makerOrbit">
+          <h2>一张商品图，一集短剧</h2>
+          <p>51 秒 · 17 句对白 · 22 张竖屏分镜</p>
+          <label id="drop"
+            ><input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              hidden
+            /><span id="pics"></span
+            ><strong id="caption">＋ 上传或拖入商品图</strong
+            ><small>每张图一件商品，最多 36 件</small></label
+          >
+          <label
+            >剧本模型　<select id="model" aria-label="剧本模型"></select
+          ></label>
+          <button class="primary" id="create" disabled>生成剧本与分镜</button
+          ><small>自动检索并复核资料，使用文字与图片模型，不生成视频。</small>
+        </form>
+      </section>
+      <p role="alert" id="notice"></p>
+      <section id="tasks">
+        <div class="row">
+          <h2>我的科普短剧</h2>
+          <span id="total"></span>
+        </div>
+        <p id="empty">提交后可关闭网页，稍后从「我的作品」回到这里。</p>
+        <div id="jobs"></div>
+        <div id="detail"></div>
+      </section>
+    </main>
+    <script type="module" src="/science.mjs"></script>
+  </body>
+</html>

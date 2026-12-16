@@ -1,6 +1,7 @@
 import { queue, limit } from "./queue.mjs";
 import { submission, produce } from "./background.mjs";
 import { series } from "./series.mjs";
+import { orbitQueue } from "./orbit.mjs";
 import { match } from "./match.mjs";
 import { library } from "./works.mjs";
 import { archive, inspect, master } from "./factory.mjs";
@@ -21,6 +22,7 @@ import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 await mkdir(".data/works", { recursive: true });
 const works = library(".data");
+const orbit = orbitQueue(".data/orbit", { frame, media, input, run });
 const port = Number(process.env.PORT || 4386),
   host = "127.0.0.1:" + port;
 const types = {
@@ -631,6 +633,16 @@ http
             input,
             frame,
           });
+          res.setHeader("Content-Type", "application/json");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(JSON.stringify(result));
+          return;
+        }
+        if (path === "/orbit") {
+          check(Number(req.headers["content-length"]) <= 4096);
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const result = await orbit(JSON.parse(Buffer.concat(chunks)));
           res.setHeader("Content-Type", "application/json");
           res.setHeader("Cache-Control", "no-store");
           res.end(JSON.stringify(result));

@@ -1,4 +1,4 @@
-import { angles } from "./outline.mjs";
+import { startOrbit } from "./launch.mjs";
 const $ = (id) => document.getElementById(id);
 
 const files = { refs: [], products: [] };
@@ -225,85 +225,19 @@ $("simple").onsubmit = async (e) => {
   }
 };
 refresh();
-function node(parent, tag, text) {
-  const el = document.createElement(tag);
-  el.textContent = text;
-  parent.append(el);
-  return el;
-}
 $("research").onclick = async () => {
-  const pics = files.products,
-    model = $("model").value;
-  if (!pics.length || pics.length > 36 || !model)
-    return alert("请选择 1–36 张商品图和剧本模型");
-  if (
-    !confirm(
-      "将逐件检索 " +
-        pics.length +
-        " 件商品的知识点，逐页核对并写剧本，可能产生模型费用。无需参考片，不调用 Muse。请保持页面打开。",
-    )
-  )
+  if (!files.products.length) {
+    location.href = "/science.html";
     return;
-  $("research").disabled = true;
-  const list = $("stories");
-  list.replaceChildren();
-  for (const f of pics) {
-    const box = node(list, "article", ""),
-      title = node(box, "h3", f.name),
-      status = node(box, "p", "正在检索并复核出处…");
-    try {
-      const photo = (await upload(f, false)).id;
-      const { topics, name, claims } = await api({ photo }, "/research");
-      title.textContent = name + " · " + f.name;
-      status.textContent = "正在写双人分镜…";
-      const sections = topics.map((t) => {
-        const section = node(box, "details", "");
-        node(section, "summary", t.fact);
-        node(section, "blockquote", t.quote);
-        if (/^https?:\/\//i.test(t.url)) {
-          const a = node(section, "a", t.title || "查看来源");
-          a.href = t.url;
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-        }
-        return section;
-      });
-      const { scripts } = await api(
-        {
-          photo,
-          model,
-          scene: "alien",
-          name,
-          claims,
-          host: "yabao",
-          audience: "",
-          ban: "",
-          seconds: 30,
-          directions: angles.slice(0, topics.length),
-          facts: topics.map((t) => t.fact),
-          knowledge: topics[0].fact,
-          source: topics[0].url,
-          revision:
-            "真人阿禾先提生活疑问，芽宝用一个可拍的对照解释，阿禾追问再带出商品。区分类别常识和单品证据，不虚构实测。",
-        },
-        "/scripts",
-      );
-      scripts.forEach((s, i) => {
-        const section = sections[i];
-        section.open = i === 0;
-        node(section, "h4", s.title);
-        s.shots.forEach((shot, k) => {
-          node(section, "p", k + 1 + " · " + shot.action);
-          node(section, "b", shot.line);
-        });
-      });
-      status.textContent =
-        scripts.length + " 个知识点 · 展开查看出处与分镜，发布前请核对原文。";
-    } catch (e) {
-      status.textContent = e.message;
-    }
   }
-  $("research").disabled = false;
+  $("research").disabled = true;
+  try {
+    await startOrbit(files.products, $("model").value, $("stories"));
+  } catch (e) {
+    $("stories").textContent = e.message;
+  } finally {
+    $("research").disabled = false;
+  }
 };
 $("model").onchange = update;
 fetch("/models")

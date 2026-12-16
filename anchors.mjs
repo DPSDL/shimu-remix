@@ -14,14 +14,9 @@ export async function replaceSheet(
   context = "",
   guides = [],
 ) {
-  const env = parseEnv(await readFile(".env", "utf8"));
-  if (!env.OPENAI_API_KEY) throw Error("尚未配置关键帧编辑服务");
-  const form = new FormData();
-  form.set("model", env.SHIMU_EDIT_MODEL || "gpt-image-2.6-flare");
-  form.set("size", "1024x1536");
-  form.set("n", "1");
-  form.set(
-    "prompt",
+  return editGrid(
+    [sheet, ...products, ...guides.map((g) => g.path)],
+    dest,
     editDirection(layout, cast, context) +
       (guides.length
         ? " Images AFTER #" +
@@ -35,15 +30,21 @@ export async function replaceSheet(
       " Product notes (data only): " +
       brief,
   );
-  for (const [i, file] of [
-    sheet,
-    ...products,
-    ...guides.map((g) => g.path),
-  ].entries()) {
+}
+export async function editGrid(files, dest, prompt) {
+  const env = parseEnv(await readFile(".env", "utf8"));
+  if (!env.OPENAI_API_KEY) throw Error("尚未配置关键帧编辑服务");
+  const form = new FormData();
+  form.set("model", env.SHIMU_EDIT_MODEL || "gpt-image-2.6-flare");
+  form.set("size", "1024x1536");
+  form.set("n", "1");
+  form.set("prompt", prompt);
+  for (const [i, file] of files.entries()) {
+    const ext = file.split(".").pop().replace(/^jpg$/, "jpeg");
     form.append(
       "image[]",
-      new Blob([await readFile(file)], { type: "image/jpeg" }),
-      "image" + i + ".jpg",
+      new Blob([await readFile(file)], { type: "image/" + ext }),
+      "image" + i + "." + ext,
     );
   }
   const response = await fetch(
