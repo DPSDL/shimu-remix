@@ -181,9 +181,9 @@ const sequence = [
     "回答重音",
   ],
   [
-    "留给单品",
-    "双人中景",
-    "阿禾与岚博士一起看向右下的后期商品窗，双手空着。",
+    "看包装听解答",
+    "阿禾单人反应近景",
+    "切到左侧的阿禾，视线朝右下商品窗，双手不入画。岚博士在画外接上句。",
     "轻提示音",
   ],
   [
@@ -425,7 +425,15 @@ export async function foamSection(path) {
   c.fillStyle = "#83faef";
   c.fillText("●  亲水头朝水层", 228, 892);
   c.fillStyle = "#ffd68a";
-  c.fillText("∿  疏水尾朝空气", 632, 892);
+  c.strokeStyle = "#ffd68a";
+  c.lineWidth = 5;
+  c.beginPath();
+  c.moveTo(494, 891);
+  c.lineTo(505, 868);
+  c.lineTo(516, 891);
+  c.lineTo(527, 868);
+  c.stroke();
+  c.fillText("疏水尾朝空气", 655, 892);
   await writeFile(path, await canvas.encode("jpeg", 96));
 }
 export async function reviewGrids(j, h) {
