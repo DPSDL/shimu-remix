@@ -83,7 +83,7 @@ function prepare(im) {
 export function labelShots(p, title) {
   const colors = p.rhythm.style === "palette";
   p.shots.forEach((s, i) => {
-    const set = sets[(i + 3) % 4];
+    const set = sets[(i + 3 + (p.rhythm.variant || 0)) % 4];
     s.finale = colors && i >= 5 && i === p.shots.length - 1;
     s.caption = s.finale
       ? "你选哪一色？"
@@ -167,8 +167,8 @@ export async function renderKinetic(p, { post, progress }) {
     const shot = p.shots[i],
       u = t - shot.start,
       v = shot.end - t;
-    const [a, b, , tag] = sets[(i + 3) % 4],
-      sign = i % 2 ? 1 : -1;
+    const [a, b, , tag] = sets[(i + 3 + (p.rhythm.variant || 0)) % 4],
+      sign = (i + (p.rhythm.variant || 0)) % 2 ? 1 : -1;
     const at = ((t - phase + 0.02) * bpm) / 60,
       punch = Math.exp(-9 * (at - Math.floor(at)));
     const enter = ease(u / 0.3),
@@ -275,7 +275,13 @@ export async function renderKinetic(p, { post, progress }) {
     }
     const [pic, x, y, w, h] = images[shot.productIndex],
       scale =
-        Math.min(531 / w, 654 / h) * (1 + 0.034 * punch - 0.055 * (1 - enter));
+        Math.min(531 / w, 654 / h) *
+        (1 + 0.034 * punch - 0.055 * (1 - enter)) *
+        (p.rhythm.variant === 1
+          ? 1 + 0.09 * ease(u / shot.seconds)
+          : p.rhythm.variant === 2
+            ? 1 - 0.1 * enter
+            : 1);
     g.save();
     g.translate(
       360 + (palette ? 0 : sign * (1 - enter) * 645),

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>拾幕 · 批量复刻</title>
+    <link rel="stylesheet" href="home.css" />
+    <link rel="stylesheet" href="factory.css" />
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="/" class="brand" aria-label="拾幕首页"
+          ><svg width="33" height="33" viewBox="0 0 32 32">
+            <path d="M5 4h12l-6 11H0zM21 4h10L19 28H8z" fill="#6843ec" />
+            <path d="M1 19h7l-5 9H1zM26 17l5 11H20z" fill="#a78bff" /></svg
+          >拾幕</a
+        >
+        <a class="tab" href="/batch.html?scene=auto">商品写剧本</a
+        ><a class="tab" href="/">爆款复刻</a
+        ><a class="tab active" href="/factory.html">批量复刻</a>
+        <a class="studio" href="/studio.html">精修工作台</a>
+      </nav>
+    </header>
+    <main>
+      <div class="row">
+        <div>
+          <h1>批量复刻</h1>
+          <p>一组素材，多种创意。先看样片，再批量制作。</p>
+        </div>
+        <button id="fresh" class="outline" hidden>新建批次</button>
+      </div>
+      <div id="alert" role="alert"></div>
+      <section id="setup">
+        <div class="grid">
+          <div class="panel">
+            <h2>01　参考视频 <small>每条 1–60 秒</small></h2>
+            <label class="dropzone"
+              >＋ 添加参考片<input
+                id="refs"
+                type="file"
+                multiple
+                accept=".mp4,.webm,.mov"
+                hidden
+            /></label>
+            <div id="refsList"></div>
+          </div>
+          <div class="panel">
+            <h2>02　商品图 <small>每张对应一件商品</small></h2>
+            <label class="dropzone"
+              >＋ 添加商品图<input
+                id="products"
+                type="file"
+                multiple
+                accept=".jpg,.jpeg,.webp,.png"
+                hidden
+            /></label>
+            <div id="productsList"></div>
+          </div>
+        </div>
+        <div class="panel options">
+          <h2>03　制作方式</h2>
+          <div class="fields">
+            <label
+              >视频模式<select id="mode">
+                <option value="auto">自动卡点</option>
+                <option value="palette">色卡变装</option>
+                <option value="slide">滑切海报</option>
+                <option value="muse" disabled>Muse 动态视频</option>
+              </select></label
+            >
+            <label
+              >剧本模型<select id="model">
+                <option value="">本机模板</option>
+              </select></label
+            >
+            <label
+              >每组版本<select id="count">
+                <option value="1">1 版 · 正面亮相</option>
+                <option value="2">2 版 · 加细节观察</option>
+                <option value="3" selected>3 版 · 再加提问互动</option>
+              </select></label
+            >
+            <label id="cast" hidden
+              >全片人物设定<input
+                id="identity"
+                maxlength="100"
+                placeholder="可选，如短发、白衬衫的店主"
+            /></label>
+          </div>
+          <div class="checks">
+            <label><input id="narration" type="checkbox" />本机中文配音</label>
+            <label
+              ><input id="audit" type="checkbox" disabled />模型抽帧质检（需选
+              GPT）</label
+            >
+          </div>
+          <p id="hint"></p>
+        </div>
+        <div class="panel row">
+          <div>
+            <h2 id="total">预计 0 条</h2>
+            <p id="cost"></p>
+          </div>
+          <button id="sample" class="cta" disabled>生成首条样片 →</button>
+        </div>
+      </section>
+      <section id="queue" hidden>
+        <div class="panel row">
+          <div>
+            <h2 id="counter"></h2>
+            <p id="status"></p>
+          </div>
+          <div class="buttons">
+            <button id="pause" class="outline">暂停</button
+            ><button id="run" class="cta"></button
+            ><button id="pack" class="outline">打包下载</button>
+          </div>
+        </div>
+        <div class="workspace">
+          <div class="panel">
+            <div class="row">
+              <h2>任务列表</h2>
+              <select id="filter">
+                <option value="">全部状态</option>
+                <option value="pending">待制作</option>
+                <option value="failed">失败</option>
+                <option value="review">待核对</option>
+                <option value="done">已完成</option>
+              </select>
+            </div>
+            <div id="list"></div>
+          </div>
+          <div class="panel" id="preview"></div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="factory.mjs"></script>
+  </body>
+</html>

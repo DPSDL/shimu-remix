@@ -1,3 +1,5 @@
+import { archive, inspect, master } from "./factory.mjs";
+import { auditFrames } from "./ai.mjs";
 import { beat } from "./beat.mjs";
 import { analyze } from "./rhythm.mjs";
 import { film } from "./film.mjs";
@@ -476,6 +478,24 @@ http
             (["/upload", "/kinetic"].includes(path) ? 320 : 40) * 1024 ** 2,
           "上传文件过大",
         );
+        if (["/pack", "/inspect", "/master", "/audit"].includes(path)) {
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const data = JSON.parse(Buffer.concat(chunks));
+          if (path === "/pack") return await archive(data, res, media);
+          const result =
+            path === "/audit"
+              ? await auditFrames(data, frame)
+              : await (path === "/inspect" ? inspect : master)(data, {
+                  media,
+                  run,
+                  input,
+                  probe,
+                });
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(result));
+          return;
+        }
         if (path === "/rhythm" || path === "/kinetic") {
           res.setHeader("Content-Type", "application/json");
           if (path === "/kinetic")
@@ -557,6 +577,10 @@ http
       if (req.method === "HEAD") res.end();
       else createReadStream(f, { start, end }).pipe(res);
     } catch (e) {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
       res.statusCode = 400;
       res.end(e.code ? "文件不可用" : e.message);
     }
