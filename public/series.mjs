@@ -225,7 +225,7 @@ function draw() {
   box.dataset.key = key;
   box.innerHTML = `<h2>${index + 1}. ${esc(title(t))}</h2>${t.output ? `<video controls muted playsinline src="/media/${t.output}"></video>` : `<img class="mainPic" alt="目标商品" src="/media/${batch.products[t.product].id}">`}
  ${t.opening ? `<p class="copy">开场文案　${esc(t.opening)}</p>` : ""}<p>${esc(t.error || t.stage || labels[state(t)])} · ${frames.length} / ${refs[t.ref].frames.length} 张换品图</p>
- <div class="buttons">${!working && t.output ? button("pass", "通过", true) + button("reject", "淘汰") + button("unseen", "撤销审核") : ""}${!working && t.state === "failed" ? button("retry", "重试此条") : ""}
+ <div class="buttons">${!working && t.output ? button("pass", "通过", true) + button("reject", "淘汰") + button("unseen", "撤销审核") + (t.v ? button("caption", "改开场文案") : "") : ""}${!working && t.state === "failed" ? button("retry", "重试此条") : ""}
  <a href="/media/${refs[t.ref].id}" target="_blank" rel="noopener">参考原片</a>${t.output ? `<a href="/media/${t.output}" download="${esc(title(t))}.mp4">下载预览</a>` : ""}</div>
  <div id="frames">${frames.map((id) => `<a href="/media/${id}" target="_blank" rel="noopener"><img alt="换品图" src="/media/${id}"></a>`).join("")}</div>`;
 }
@@ -268,14 +268,25 @@ async function update(op = "status") {
       )
     )
       return;
+    let text;
+    if (op === "caption") {
+      text = prompt(
+        "修改前两秒文案（1–18 字），只重新合成，完成后回到待审核。",
+        batch.tasks[index].opening,
+      );
+      if (!text || text === batch.tasks[index].opening) return;
+      msg("正在重新合成预览…");
+    }
     const review = ["pass", "reject", "unseen"].includes(op);
     batch = await call({
       id,
       op: review ? "review" : op,
       index,
       value: op,
+      text,
       version: batch?.version,
     });
+    msg("");
     draw();
   } catch (e) {
     msg(e.message + "　请刷新查看最新进度。");

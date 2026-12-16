@@ -35,13 +35,13 @@ async function digest(file) {
   for await (const chunk of createReadStream(file)) h.update(chunk);
   return h.digest("hex");
 }
-export const edition = ["原构图", "细节开场", "提问开场"];
 export function opening(product, v) {
-  const cut = (s, n) => Array.from(s).slice(0, n).join("");
+  const short = product.title.split(/\s*[·|｜，,]/u)[0].trim();
+  const detail = product.facts?.split(/[，,。；;]/u)[0] || "近看" + short;
   return [
     "",
-    cut(product.facts || "近看" + product.title, 18),
-    cut(product.title, 11) + "，你会选吗？",
+    Array.from(detail).length <= 18 ? detail : "一起看看细节",
+    Array.from(short).length <= 12 ? short + "，你会选吗？" : "这款你会选吗？",
   ][v];
 }
 export function estimateSeries(b) {
@@ -215,7 +215,7 @@ async function produce(b, t, h) {
       await put(dir + "/source.json", src);
     }
     r.analyzed = true;
-    if (b.pause) return;
+    if (b.pause && !t.output) return;
     t.stage = "替换商品";
     await persist(b);
     job.photos = [p.id];
@@ -228,7 +228,7 @@ async function produce(b, t, h) {
     await prepare(job, h, { sheets: dir, checkpoint });
     await checkpoint();
   }
-  if (b.pause) return;
+  if (b.pause && !t.output) return;
   t.stage = "合成静帧预览";
   await persist(b);
   const result = await renderMatch(
@@ -319,7 +319,10 @@ export async function series(data, h) {
   updating = true;
   try {
     const current = await read(path(id));
-    check(data.version === current.version, "批次已变化，请刷新");
+    check(
+      data.version === current.version && b.version === current.version,
+      "批次已变化，请刷新",
+    );
     b.version = randomUUID();
     if (op === "review") {
       const t = b.tasks[data.index];
@@ -329,6 +332,28 @@ export async function series(data, h) {
           ["pass", "reject", "unseen"].includes(data.value),
       );
       t.review = data.value;
+      await persist(b);
+      return view(b);
+    }
+    if (op === "caption") {
+      const t = b.tasks[data.index],
+        text = clean(data.text, 64);
+      check(
+        Number.isInteger(data.index) &&
+          t?.output &&
+          t.v > 0 &&
+          text &&
+          Array.from(text).length <= 18,
+        "开场文案需为 1–18 字",
+      );
+      const ids = b.pairs[t.ref + "-" + t.product];
+      check(
+        b.refs[t.ref].frames.every((_, i) => ids?.[i]),
+        "换品图不完整",
+      );
+      const replacement = { ...t, opening: text, review: "unseen" };
+      await produce(b, replacement, h);
+      b.tasks[data.index] = replacement;
       await persist(b);
       return view(b);
     }

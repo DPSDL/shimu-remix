@@ -123,6 +123,15 @@ test("批次从样片到审批，恢复后只复用同一组合的换品图，�
       (await series({ op: "status", id: b.id }, h)).tasks[1].review,
       "reject",
     );
+    const oldVideo = b.tasks[4].output;
+    await step("caption", { index: 4, text: "看袖口" });
+    assert.notEqual(oldVideo, b.tasks[4].output);
+    assert.equal(b.tasks[4].review, "unseen");
+    assert.deepEqual([plans, edits], [2, 4]);
+    assert.equal(
+      opening({ title: "奶油白短袖 · 镜面穿搭" }, 2),
+      "奶油白短袖，你会选吗？",
+    );
     const duplicate = await series(create, h);
     assert.equal(duplicate.estimate.analysis, 0);
     assert.equal(scans, 2);
