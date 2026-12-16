@@ -65,8 +65,8 @@ async function showWorks() {
   if (request !== libraryRequest) return;
   try {
     for (const f of get("films")) {
-      const cloud = films.get(f.id);
-      films.set(f.id, cloud ? { ...cloud, snapshot: f.snapshot } : f);
+      const exists = films.has(f.id);
+      if (!exists) films.set(f.id, f);
     }
   } catch {
     warning += "本机记录无法读取。";
@@ -76,7 +76,7 @@ async function showWorks() {
     ([...films.values()]
       .map(
         (f) =>
-          `<div class="record"><video controls playsinline preload="metadata" src="${fileUrl(f.id)}"></video><b>${esc(f.name)}</b><small>${f.created ? "云端 · " + esc(new Date(f.created).toLocaleString()) : esc(f.at)}</small><a href="${fileUrl(f.id)}" download="${esc(f.name)}">下载 MP4</a>${f.ref ? `<a href="${fileUrl(f.ref)}" target="_blank" rel="noopener">查看原片</a>` : ""}${f.snapshot?.id ? `<a href="/studio.html?project=${encodeURIComponent(f.snapshot.id)}">打开项目</a>` : ""}</div>`,
+          `<div class="record"><video controls playsinline preload="metadata" src="${fileUrl(f.id)}"></video><b>${esc(f.name)}</b><small>${f.created ? "云端 · " + esc(new Date(f.created).toLocaleString()) : esc(f.at)}</small><a href="${fileUrl(f.id)}" download="${esc(f.name)}">下载 MP4</a>${f.ref ? `<a href="${fileUrl(f.ref)}" target="_blank" rel="noopener">查看原片</a>` : ""}</div>`,
       )
       .join("") || (warning ? "" : "还没有成片，先上传一组素材试试。"));
 }
@@ -717,7 +717,7 @@ async function finish(p, steps, model) {
 
   const url = fileUrl(id);
   $("#result").innerHTML =
-    `<button data-page="create" class="link">← 返回换素材</button><div class="box"><video src="${url}" playsinline controls autoplay muted></video><div><small>${r ? templateName(r.style) : filled ? "商品图补齐预览" : p.videoModel ? "Muse Video 动态样片" : "图文样片"}　·　${source.duration.toFixed(1)} 秒　·　9:16</small><h2>${esc(p.name)}</h2>${summary || `<p>原片检测到 ${source.cuts.length} 段，${source.cuts.length !== shots.length ? "长镜头按时长等分，" : ""}使用 ${new Set(p.shots.map((s) => s.productIndex)).size} / ${pics.length} 张商品图，编排为 ${shots.length} 个镜头。点击分镜定位。</p>`}${model ? `<p class="analysis"><b>${esc(model)} · 抽取 ${p.adaptation.sampled.length} 帧</b><br>${esc(p.adaptation.summary)}${p.adaptation.warnings.length ? "　镜头 " + esc(p.adaptation.warnings.join("、")) + " 的字幕含未确认卖点，已留空。" : ""}</p>` : ""}<ol>${p.shots.map((s, n) => `<li><button data-time="${s.start}"><img width="42" height="42" src="${fileUrl(pics[s.productIndex].id)}" alt="商品图 ${s.productIndex + 1}"><small>${s.start.toFixed(1)}–${s.end.toFixed(1)}s</small>${esc(s.title)}　${esc(s.caption ?? s.line)}</button></li>`).join("")}</ol><p>${r ? "进入精修可修改分镜，再选「导出卡点样片」保留模板与配乐。" : filled ? "Muse 成功 " + dynamic + " 镜，商品图静音补齐 " + filled + " 镜。请核对画面和声音。" : p.videoModel ? (p.shots.every((s) => s.clip.originalAudio) ? "已保留 Muse 原声音轨，请核对台词。" : "部分镜头没有返回原声音轨，请检查声音。") : model ? "已用 GPT 改编分镜和字幕。画面为商品图编排，进入精修查看原片分析及 Muse 提示词，发布前请核对商品事实。" : "本机模板沿用剪辑节奏。可进入精修改写剧情或准备 Muse 素材。"}</p>${!r && p.videoModel ? '<button type="button" id="unmute" class="link">开启 Muse 原声重播</button>' : ""}<a class="primary" download="${esc(name)}" href="${url}">下载样片 MP4</a><a class="secondary" href="/studio.html?project=${p.id}">继续精修</a><p id="warning"></p></div></div>`;
+    `<button data-page="create" class="link">← 返回换素材</button><div class="box"><video src="${url}" playsinline controls autoplay muted></video><div><small>${r ? templateName(r.style) : filled ? "商品图补齐预览" : p.videoModel ? "Muse Video 动态样片" : "图文样片"}　·　${source.duration.toFixed(1)} 秒　·　9:16</small><h2>${esc(p.name)}</h2>${summary || `<p>原片检测到 ${source.cuts.length} 段，${source.cuts.length !== shots.length ? "长镜头按时长等分，" : ""}使用 ${new Set(p.shots.map((s) => s.productIndex)).size} / ${pics.length} 张商品图，编排为 ${shots.length} 个镜头。点击分镜定位。</p>`}${model ? `<p class="analysis"><b>${esc(model)} · 抽取 ${p.adaptation.sampled.length} 帧</b><br>${esc(p.adaptation.summary)}${p.adaptation.warnings.length ? "　镜头 " + esc(p.adaptation.warnings.join("、")) + " 的字幕含未确认卖点，已留空。" : ""}</p>` : ""}<ol>${p.shots.map((s, n) => `<li><button data-time="${s.start}"><img width="42" height="42" src="${fileUrl(pics[s.productIndex].id)}" alt="商品图 ${s.productIndex + 1}"><small>${s.start.toFixed(1)}–${s.end.toFixed(1)}s</small>${esc(s.title)}　${esc(s.caption ?? s.line)}</button></li>`).join("")}</ol><p>${r ? "已按参考片节奏编排分镜并合成配乐。" : filled ? "Muse 成功 " + dynamic + " 镜，商品图静音补齐 " + filled + " 镜。请核对画面和声音。" : p.videoModel ? (p.shots.every((s) => s.clip.originalAudio) ? "已保留 Muse 原声音轨，请核对台词。" : "部分镜头没有返回原声音轨，请检查声音。") : model ? "已用 GPT 改编分镜和字幕。发布前请核对商品信息。" : "本机模板沿用剪辑节奏。"}</p>${!r && p.videoModel ? '<button type="button" id="unmute" class="link">开启 Muse 原声重播</button>' : ""}<a class="primary" download="${esc(name)}" href="${url}">下载样片 MP4</a><button type="button" class="secondary" data-page="works">我的作品</button><p id="warning"></p></div></div>`;
   try {
     if ($("#unmute"))
       $("#unmute").onclick = async () => {
@@ -726,10 +726,9 @@ async function finish(p, steps, model) {
         v.currentTime = 0;
         await v.play();
       };
-    localStorage.remix1 = JSON.stringify([p, ...get("remix1")]);
     localStorage.films = JSON.stringify(
       [
-        { id, name, at: new Date().toLocaleString(), snapshot: p },
+        { id, name, at: new Date().toLocaleString(), ref: source.id },
         ...get("films"),
       ].slice(0, 12),
     );

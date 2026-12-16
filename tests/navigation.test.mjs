@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+test("复刻与换品页只保留三项导航，结果和作品无旧工作台链接", async () => {
+  for (const name of [
+    "index.html",
+    "factory.html",
+    "series.html",
+    "home.mjs",
+  ]) {
+    const source = await readFile(
+      new URL("../public/" + name, import.meta.url),
+      "utf8",
+    );
+    assert.doesNotMatch(source, /studio\.html|batch\.html|商品写剧本|精修/);
+    if (name.endsWith(".html")) {
+      const nav = source.match(/<nav>([\s\S]+?)<\/nav>/)[1];
+      assert.deepEqual(
+        [...nav.matchAll(/class="tab(?: active)?"[^>]*>([^<]+)/g)].map((m) =>
+          m[1].trim(),
+        ),
+        ["爆款复刻", "批量复刻", "我的作品"],
+      );
+    }
+  }
+});

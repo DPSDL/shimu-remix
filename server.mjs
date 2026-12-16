@@ -491,6 +491,17 @@ http
       const u = new URL(req.url, "http://" + host),
         path = u.pathname;
       res.setHeader("X-Content-Type-Options", "nosniff");
+      if (
+        ["GET", "HEAD"].includes(req.method) &&
+        ["/batch.html", "/studio.html"].includes(path)
+      ) {
+        res.writeHead(302, {
+          Location: path === "/batch.html" ? "/" : "/#works",
+          "Cache-Control": "no-store",
+        });
+        res.end();
+        return;
+      }
       if (req.method === "GET" && path === "/works") {
         res.setHeader("Content-Type", "application/json");
         res.setHeader("Cache-Control", "no-store");
