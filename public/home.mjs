@@ -287,14 +287,14 @@ function resumeBanner() {
 const kinetic = () => ["auto", "slide", "palette"].includes(motion.value);
 function explain() {
   const info = modelChoice.value
-    ? "关键帧、商品缩略图与文案发送至 OpenAI，按量计费。"
+    ? "关键帧、商品缩略图与文案发送至配置的 GPT 服务，按量计费。"
     : "本机编排脚本。";
   $("#scope").textContent =
     info +
     (kinetic()
       ? "1–60 秒 · 本机生成动效和配乐，跟随参考片节拍，无稳定节拍时用内置节奏。"
       : motion.value
-        ? "每镜向 Muse 提交商品图与描述，消耗额度，输出无声 MP4。" +
+        ? "每镜向 Muse 提交商品图与描述，消耗额度，保留 Muse 原声。" +
           (gateway.plain ? "当前网关为明文 HTTP。" : "")
         : "本机合成无声图文样片。" +
           (!gateway.enabled
@@ -426,6 +426,7 @@ async function make() {
         video: source.id,
         photos: pics.map((f) => f.id),
         brief: p.brief,
+        originalSound: muse,
         segments: p.shots.map((s) => s.seconds),
       }),
     );
@@ -526,6 +527,7 @@ async function generate(task, confirmed = false) {
               token,
               image: p.products[s.productIndex].id,
               action: s.action,
+              line: s.line,
               brief: p.brief,
               seconds: s.seconds,
             },
@@ -594,7 +596,7 @@ async function finish(p, steps, model) {
   const name = p.name + (p.videoModel ? "-Muse视频.mp4" : "-复刻样片.mp4"),
     url = fileUrl(id);
   $("#result").innerHTML =
-    `<button data-page="create" class="link">← 返回换素材</button><div class="box"><video src="${url}" playsinline controls autoplay muted></video><div><small>${r ? templateName(r.style) : p.videoModel ? "Muse Video 动态样片" : "图文样片"}　·　${source.duration.toFixed(1)} 秒　·　9:16</small><h2>${esc(p.name)}</h2>${summary || `<p>原片检测到 ${source.cuts.length} 段，${source.cuts.length !== shots.length ? "长镜头按时长等分，" : ""}使用 ${new Set(p.shots.map((s) => s.productIndex)).size} / ${pics.length} 张商品图，编排为 ${shots.length} 个镜头。点击分镜定位。</p>`}${model ? `<p class="analysis"><b>${esc(model)} · 抽取 ${p.adaptation.sampled.length} 帧</b><br>${esc(p.adaptation.summary)}${p.adaptation.warnings.length ? "　镜头 " + esc(p.adaptation.warnings.join("、")) + " 的字幕含未确认卖点，已留空。" : ""}</p>` : ""}<ol>${p.shots.map((s, n) => `<li><button data-time="${s.start}"><img width="42" height="42" src="${fileUrl(pics[s.productIndex].id)}" alt="商品图 ${s.productIndex + 1}"><small>${s.start.toFixed(1)}–${s.end.toFixed(1)}s</small>${esc(s.title)}　${esc(s.caption ?? s.line)}</button></li>`).join("")}</ol><p>${r ? "进入精修可修改分镜，再选「导出卡点样片」保留模板与配乐。" : p.videoModel ? "Muse 已逐镜生成，按参考时长适配并静音合成。请核对商品外观及字幕。" : model ? "已用 GPT 改编分镜和字幕。画面为商品图编排，进入精修查看原片分析及 Muse 提示词，发布前请核对商品事实。" : "本机模板沿用剪辑节奏。可进入精修改写剧情或准备 Muse 素材。"}</p><a class="primary" download="${esc(name)}" href="${url}">下载样片 MP4</a><a class="secondary" href="/studio.html?project=${p.id}">继续精修</a><p id="warning"></p></div></div>`;
+    `<button data-page="create" class="link">← 返回换素材</button><div class="box"><video src="${url}" playsinline controls autoplay muted></video><div><small>${r ? templateName(r.style) : p.videoModel ? "Muse Video 动态样片" : "图文样片"}　·　${source.duration.toFixed(1)} 秒　·　9:16</small><h2>${esc(p.name)}</h2>${summary || `<p>原片检测到 ${source.cuts.length} 段，${source.cuts.length !== shots.length ? "长镜头按时长等分，" : ""}使用 ${new Set(p.shots.map((s) => s.productIndex)).size} / ${pics.length} 张商品图，编排为 ${shots.length} 个镜头。点击分镜定位。</p>`}${model ? `<p class="analysis"><b>${esc(model)} · 抽取 ${p.adaptation.sampled.length} 帧</b><br>${esc(p.adaptation.summary)}${p.adaptation.warnings.length ? "　镜头 " + esc(p.adaptation.warnings.join("、")) + " 的字幕含未确认卖点，已留空。" : ""}</p>` : ""}<ol>${p.shots.map((s, n) => `<li><button data-time="${s.start}"><img width="42" height="42" src="${fileUrl(pics[s.productIndex].id)}" alt="商品图 ${s.productIndex + 1}"><small>${s.start.toFixed(1)}–${s.end.toFixed(1)}s</small>${esc(s.title)}　${esc(s.caption ?? s.line)}</button></li>`).join("")}</ol><p>${r ? "进入精修可修改分镜，再选「导出卡点样片」保留模板与配乐。" : p.videoModel ? (p.shots.every((s) => s.clip.originalAudio) ? "已保留 Muse 原声音轨，请开启播放器声音核对台词。" : "部分镜头没有返回原声音轨，请检查声音。") : model ? "已用 GPT 改编分镜和字幕。画面为商品图编排，进入精修查看原片分析及 Muse 提示词，发布前请核对商品事实。" : "本机模板沿用剪辑节奏。可进入精修改写剧情或准备 Muse 素材。"}</p><a class="primary" download="${esc(name)}" href="${url}">下载样片 MP4</a><a class="secondary" href="/studio.html?project=${p.id}">继续精修</a><p id="warning"></p></div></div>`;
   try {
     if (r)
       $("#unmute").onclick = async () => {

@@ -4,6 +4,19 @@ import { hostBrief, presenter, timing } from "./public/alien.mjs";
 import { angles, beats } from "./public/outline.mjs";
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
+export function modelBase(value = "https://api.openai.com/v1") {
+  const url = new URL(value);
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !url.pathname.replace(/\/$/, "").endsWith("/v1")
+  )
+    throw Error("请使用 HTTPS 模型网关，路径以 /v1 结束");
+  return url.href.replace(/\/$/, "");
+}
 function settings() {
   let env = {};
   try {
@@ -24,7 +37,12 @@ function settings() {
         .map((s) => s.trim()),
     ]),
   ].filter((s) => /^gpt-[a-z0-9.-]{1,60}$/.test(s));
-  return { apiKey, models: apiKey ? models : [] };
+  return {
+    apiKey,
+    models: apiKey ? models : [],
+    base: modelBase(env.OPENAI_BASE_URL),
+    research: env.SHIMU_RESEARCH_MODEL || "gpt-6.3-astra",
+  };
 }
 export function modelList() {
   return { models: settings().models };
@@ -162,6 +180,9 @@ export async function adapt(data, extract) {
     },
     max_output_tokens: Math.min(24000, 1800 + segments.length * 260),
   };
+  if (data.originalSound)
+    body.instructions +=
+      "每段 line 是给视频原声使用的普通话口播，按每秒3至4字，每段最多16字。首句设问，后续用具体观察接上，保持连贯自然，不添加角色标签。";
   const { plan } = await requestPlan(apiKey, body);
   validatePlan(plan, segments.length, photos.length);
   const warnings = checkClaims(plan, brief);
@@ -172,7 +193,7 @@ async function requestPlan(apiKey, body) {
   if (/^gpt-[56]/.test(body.model)) body.reasoning = { effort: "low" };
   let response;
   try {
-    response = await fetch("https://api.openai.com/v1/responses", {
+    response = await fetch(settings().base + "/responses", {
       method: "POST",
       redirect: "error",
       headers: {
@@ -392,7 +413,7 @@ export async function researchPhoto(photo, extract) {
   const { apiKey } = settings();
   if (!apiKey || !photo) throw Error("请先配置模型并上传商品图");
   const result = await requestPlan(apiKey, {
-    model: "gpt-6.3-astra",
+    model: settings().research,
     store: false,
     tools: [{ type: "web_search" }],
     tool_choice: "required",
@@ -437,7 +458,7 @@ export async function researchPhoto(photo, extract) {
   const audits = await Promise.allSettled(
     topics.map((topic) =>
       requestPlan(apiKey, {
-        model: "gpt-6.3-astra",
+        model: settings().research,
         store: false,
         tools: [{ type: "web_search" }],
         tool_choice: "required",
@@ -479,7 +500,7 @@ export async function researchPhoto(photo, extract) {
 export async function speech(line, male, host, pace) {
   const { apiKey } = settings();
   if (!apiKey) throw Error("未配置配音密钥");
-  const response = await fetch("https://api.openai.com/v1/audio/speech", {
+  const response = await fetch(settings().base + "/audio/speech", {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(90000),

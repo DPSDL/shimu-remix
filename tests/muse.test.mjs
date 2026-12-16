@@ -41,3 +41,17 @@ test("区分 Muse 周额度、日额度和普通失败", () => {
   assert.equal(videoLimit("timeout"), false);
   assert.equal(videoLimit(null), false);
 });
+
+test("复刻镜头带中文台词，独立配音模式不追加原声指令", () => {
+  const shot = {
+    action: "镜头推近",
+    brief: "保持瓶身",
+    seconds: 4,
+    line: "今天搭哪种颜色？",
+  };
+  assert.match(makePayload(shot, "jpg").prompt, /普通话.*今天搭哪种颜色/);
+  assert.doesNotMatch(
+    makePayload({ ...shot, scene: true }, "jpg").prompt,
+    /今天搭哪种颜色/,
+  );
+});

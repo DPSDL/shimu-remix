@@ -74,7 +74,7 @@ function draft() {
     mode,
     tasks,
     model: $("model").value,
-    narration: $("narration").checked,
+    narration: mode !== "muse" && $("narration").checked,
     audit: !!$("model").value && $("audit").checked,
     identity: $("identity").value.trim(),
   };
@@ -89,12 +89,14 @@ function totals() {
   const b = draft();
   $("audit").disabled = !b.model;
   $("cast").hidden = b.mode !== "muse";
+  $("narration").parentElement.hidden =
+    b.mode === "muse" || !gateway.localVoice;
   $("hint").textContent =
     (b.mode === "muse"
-      ? "逐镜使用同一商品图和人物描述，人物一致性需验片。" +
+      ? "直接使用 Muse 原声，不叠加配音或音乐。请核对台词与商品。" +
         (gateway.plain ? "注意：网关为公网 HTTP，密钥和素材可能被截获。" : "")
       : "按参考片节奏生成动效，配乐由本机合成。") +
-    (b.model ? "参考帧、商品图和说明将发送到 OpenAI。" : "") +
+    (b.model ? "参考帧、商品图和说明将发送到 配置的 GPT 服务。" : "") +
     (b.audit ? "每条成片加查四帧。" : "");
   $("total").textContent = uploads
     ? "正在读取素材…"
@@ -286,6 +288,7 @@ async function muse(t, p) {
           image: p.products[0].id,
           seconds: s.seconds,
           action: s.action,
+          line: s.line,
           brief: lock + " " + p.brief,
         });
         if (result.status === "failed") {
@@ -324,6 +327,7 @@ async function produce(t) {
     stage(t, "改编剧本");
     t.plan = await post("/adapt", {
       model: batch.model,
+      originalSound: batch.mode === "muse",
       video: ref.id,
       photos: [pic.id],
       segments: p.shots.map((s) => s.seconds),
@@ -361,12 +365,12 @@ async function produce(t) {
   }
   checkpoint();
   if (!t.id) {
-    if (batch.narration || batch.mode === "muse") {
+    if (batch.narration && batch.mode !== "muse") {
       stage(t, "合成配音与音乐");
       const result = await post("/master", {
         id: t.raw,
         narration: batch.narration,
-        music: batch.mode === "muse",
+        music: false,
         ...p.rhythm,
         shots: p.shots.map((s) => ({ seconds: s.seconds, line: s.line })),
       });
@@ -391,6 +395,8 @@ async function produce(t) {
     });
   }
   t.warnings = [...(t.voiceNotes || []), ...t.qc.warnings, ...(t.audit || [])];
+  if (batch.mode === "muse" && t.clips?.some((c) => !c?.originalAudio))
+    t.warnings.push("部分镜头没有原声音轨");
   if (t.plan?.warnings?.length)
     t.warnings.push("已隐藏未经核实的卖点，请核对文案");
   if (batch.tasks.some((other) => other !== t && other.qc?.hash === t.qc.hash))
@@ -419,7 +425,7 @@ async function run(which, index) {
         !confirm(
           cost(b, rows) +
             "\n" +
-            (e.gpt ? "会向 OpenAI 发送抽帧与商品资料。" : "") +
+            (e.gpt ? "会向 配置的 GPT 服务 发送抽帧与商品资料。" : "") +
             (e.muse
               ? "将向 Muse 提交商品图和分镜。" +
                 (gateway.plain ? "公网 HTTP 有拦截风险。" : "")
@@ -490,14 +496,12 @@ $("fresh").onclick = async () => {
   });
 };
 $("pack").onclick = async () => {
-  const rows = batch.tasks
-    .filter(complete)
-    .map((t) => ({
-      id: t.id,
-      name: fileName(batch, t),
-      review: t.warnings,
-      shots: lines(t),
-    }));
+  const rows = batch.tasks.filter(complete).map((t) => ({
+    id: t.id,
+    name: fileName(batch, t),
+    review: t.warnings,
+    shots: lines(t),
+  }));
   const btn = $("pack");
   btn.disabled = true;
   btn.textContent = "正在打包…";

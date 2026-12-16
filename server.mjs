@@ -382,14 +382,33 @@ async function normalize(temp, seconds, episode = false) {
   );
   const id = randomUUID() + ".mp4";
   const skip = episode ? Math.min(0.42, actual * 0.08) : 0;
-  const stretch = Math.max(1, seconds / (actual - skip));
+  const keepAudio =
+    !episode && meta.streams.some((x) => x.codec_type === "audio");
+  const stretch = Math.max(keepAudio ? 0.8 : 1, seconds / (actual - skip));
   try {
     await run("ffmpeg", [
       "-loglevel",
       "error",
       ...(skip ? ["-ss", String(skip)] : []),
       ...input(temp),
-      "-an",
+      ...(keepAudio
+        ? [
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-af",
+            "asetpts=PTS-STARTPTS,atempo=" + 1 / stretch + ",apad",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "160k",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+          ]
+        : ["-an"]),
       "-vf",
       "setpts=" +
         stretch +
@@ -417,6 +436,7 @@ async function normalize(temp, seconds, episode = false) {
       kind: "video",
       duration: Number(out.format.duration),
       originalDuration: actual,
+      originalAudio: keepAudio,
     };
   } catch (e) {
     await rm(media(id), { force: true });
@@ -465,7 +485,15 @@ http
       if (req.method === "GET" && path === "/models") {
         res.setHeader("Content-Type", "application/json");
         res.setHeader("Cache-Control", "no-store");
-        res.end(JSON.stringify({ ...modelList(), muse: museConfig() }));
+        res.end(
+          JSON.stringify({
+            ...modelList(),
+            muse: {
+              ...museConfig(),
+              localVoice: process.platform === "darwin",
+            },
+          }),
+        );
         return;
       }
       if (req.method === "POST") {

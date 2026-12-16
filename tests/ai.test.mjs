@@ -62,3 +62,14 @@ test("不支持的模型不抽帧也不请求", async () => {
     /模型不可用/,
   );
 });
+test("默认官方接口，自定义网关限定 HTTPS", async () => {
+  const { modelBase } = await import("../ai.mjs");
+  assert.equal(modelBase(), "https://api.openai.com/v1");
+  assert.equal(modelBase("https://example.com/v1/"), "https://example.com/v1");
+  for (const x of [
+    "http://example.com/v1",
+    "https://foo@example.com/v1",
+    "https://example.com/v1?t=1",
+  ])
+    assert.throws(() => modelBase(x));
+});

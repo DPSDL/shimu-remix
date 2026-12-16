@@ -47,7 +47,7 @@ export function mediaUrl(base, path) {
     throw Error("Muse 返回的媒体地址不在配置的媒体目录内");
   return url;
 }
-export function makePayload({ action, brief, seconds, scene }, image) {
+export function makePayload({ action, brief, seconds, scene, line }, image) {
   if (
     typeof action !== "string" ||
     !action.trim() ||
@@ -72,6 +72,16 @@ export function makePayload({ action, brief, seconds, scene }, image) {
           "秒内完成。",
       brief,
       action,
+      ...(!scene
+        ? [
+            typeof line === "string" && line.trim()
+              ? "请生成同步原声，由同一个自然明快的年轻中文女声在画外用普通话清晰说出以下台词，开场即说，必须在前" +
+                seconds +
+                "秒完整说完。不要读出说明文字、不要音乐、不要添加文字或额外台词。台词：" +
+                line.trim().slice(0, 120)
+              : "保留与动作同步的环境音效，不加旁白或配乐。",
+          ]
+        : []),
     ].join("\n"),
   };
 }
