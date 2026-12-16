@@ -1,3 +1,4 @@
+import { submit, monitor } from "./tasks.mjs";
 import { matchUI } from "./match.mjs";
 import { labelShots, renderKinetic, templateName } from "./kinetic.mjs";
 import { icon } from "./icons.mjs";
@@ -45,7 +46,21 @@ function page(id) {
     "",
     id === "works" ? "#works" : location.pathname + location.search,
   );
-  if (id === "works") showWorks();
+  if (id === "works") {
+    showWorks();
+    refreshJobs();
+    $("#history").innerHTML = Object.keys(localStorage)
+      .filter((k) => /^shimu-match:[a-f0-9-]{36}$/.test(k))
+      .map(
+        (k) =>
+          '<a class="taskline" href="/#match=' +
+          k.slice(12) +
+          '">高相似度 · ' +
+          esc(localStorage[k]) +
+          " →</a>",
+      )
+      .join("");
+  }
   window.scrollTo(0, 0);
 }
 let libraryRequest = 0;
@@ -238,32 +253,6 @@ async function example(i) {
   preview();
   $("#maker").scrollIntoView({ block: "center", behavior: "smooth" });
 }
-async function compose(pic, n) {
-  const c = canvas(720, 1280),
-    g = c.getContext("2d");
-  const size = Math.max(720 / pic.width, 1280 / pic.height);
-  const place = (scale, y) =>
-    g.drawImage(
-      pic,
-      (720 - pic.width * scale) / 2,
-      y - (pic.height * scale) / 2,
-      pic.width * scale,
-      pic.height * scale,
-    );
-  g.fillStyle = "#eee";
-  g.fillRect(0, 0, 720, 1280);
-  g.save();
-  g.filter = "blur(48px)";
-  place(size * 1.25, 640);
-  g.restore();
-  g.fillStyle = "#0003";
-  g.fillRect(0, 0, 720, 1280);
-  const scale = Math.min(720 / pic.width, 1200 / pic.height);
-  place(scale * [1, 1.32, 0.87][n % 3], 600);
-  return new File([await png(c)], "商品镜头-" + (n + 1) + ".jpg", {
-    type: "image/jpeg",
-  });
-}
 function progress(labels, index) {
   $("#progress ol").innerHTML = labels
     .map(
@@ -326,11 +315,11 @@ function explain() {
   $("#scope").textContent =
     info +
     (kinetic()
-      ? "1–60 秒 · 本机生成动效和配乐，跟随参考片节拍，无稳定节拍时用内置节奏。"
+      ? "1–60 秒 · 后台生成动效和配乐，跟随参考片节拍，无稳定节拍时用内置节奏。"
       : motion.value
         ? "每镜向 Muse 提交商品图与描述，消耗额度，保留 Muse 原声。" +
           (gateway.plain ? "当前网关为明文 HTTP。" : "")
-        : "本机合成无声图文样片。" +
+        : "后台合成无声图文样片。" +
           (!gateway.enabled
             ? gateway.plain
               ? "选择 Muse 时需确认 HTTP 风险。"
@@ -474,131 +463,53 @@ async function make() {
   if (motion.value === "match" && !model)
     throw Error("高相似度复刻需要选择剧本模型");
   const muse = motion.value === "muse-video";
-  if (muse && loadJob()) throw Error("请先继续已有的 Muse 任务，或移除进度");
   if (muse) confirmTransport();
-  const steps = [
-    "拆解参考视频，检测镜头切点",
-    model
-      ? model + " 分析关键帧，改编剧本与字幕"
-      : "按原片节奏编排商品图与字幕",
-    "合成 720 × 1280 商品样片",
-  ];
+  const steps = ["上传素材并识别切点", "提交后台任务"];
   progress(steps, 0);
-  const source = await upload(ref, true);
-  steps[0] += " · " + source.cuts.length + " 段";
+  const [source, ...pics] = await Promise.all([
+    upload(ref, true),
+    ...goods.map((f) => upload(f)),
+  ]);
   progress(steps, 1);
-  if (kinetic() && source.duration > 60)
-    throw Error("卡点模式支持 1–60 秒，长视频请选图文或 Muse 模式");
-  const rhythm = kinetic()
-    ? await post(
-        "/rhythm?" +
-          new URLSearchParams({ video: source.id, mode: motion.value }),
-        "",
-      )
-    : null;
-  if (rhythm) {
-    steps[0] +=
-      " · " + templateName(rhythm.style) + " · " + rhythm.bpm + " BPM";
-    progress(steps, 1);
-  }
-  const pics = [];
-  for (const f of goods) pics.push(await upload(f));
+  const title = $("#product").value.trim(),
+    claims = $("#claims").value.trim(),
+    photos = pics.map((f) => f.id);
   if (motion.value === "match")
     return inspectMatch({
       video: source.id,
-      photos: pics.map((f) => f.id),
+      photos,
       model,
-      brief: [$("#product").value, $("#claims").value]
-        .filter(Boolean)
-        .join("，"),
-      name: $("#product").value,
+      brief: [title, claims].filter(Boolean).join("，"),
+      name: title,
     });
-  const p = remix(
-    rhythm ? { ...source, cuts: rhythm.anchors } : source,
-    pics,
-    $("#product").value.trim(),
-    $("#claims").value.trim(),
-  );
-
-  if (model) {
-    const plan = await post(
-      "/adapt",
-      JSON.stringify({
-        model,
-        video: source.id,
-        photos: pics.map((f) => f.id),
-        brief: p.brief,
-        originalSound: muse,
-        segments: p.shots.map((s) => s.seconds),
-      }),
-    );
-    p.adaptation = {
-      summary: plan.summary,
-      model: plan.model,
-      sampled: plan.sampled,
-      warnings: plan.warnings,
-    };
-    plan.shots.forEach(({ source, title, action, line, product }, n) => {
-      Object.assign(p.shots[n], {
-        source,
-        title,
-        action,
-        line,
-        clip: pics[product - 1],
-        proof: p.brief
-          ? "用户资料，待核对：" + p.brief
-          : "商品图 " + product + "，待核对",
-      });
-    });
-    for (const branch of Object.values(p.branches))
-      branch[0] = { ...p.shots[0] };
-  }
-  if (rhythm) {
-    p.rhythm = rhythm;
-    p.ref = source;
-    p.shots.forEach(
-      (s) => (s.productIndex = pics.findIndex((pic) => pic.id === s.clip.id)),
-    );
-    labelShots(p, $("#product").value.trim());
-    return finish(p, steps, model);
-  }
-  if (muse) {
-    if (
-      p.shots.length > 5 &&
-      !confirm(
-        "已拆为 " +
-          p.shots.length +
-          " 个镜头，将顺序创建 " +
-          p.shots.length +
-          " 个 Muse 任务，可能消耗较多额度。继续吗？",
-      )
-    )
-      return;
-    const task = {
-      p,
-      done: 0,
-      tokens: p.shots.map(() => crypto.randomUUID()),
-      model,
-      steps,
-    };
-    p.videoModel = "muse-video";
-    p.shots.forEach(
-      (s) => (s.productIndex = pics.findIndex((pic) => pic.id === s.clip.id)),
-    );
-    saveJob(task);
-    return generate(task, true);
-  }
-  const cache = new Map();
-  for (const [i, s] of p.shots.entries()) {
-    s.productIndex = pics.findIndex((pic) => pic.id === s.clip.id);
-    const key = s.clip.id + "-" + (i % 3);
-    if (!cache.has(key)) {
-      const photo = await image(fileUrl(s.clip.id));
-      cache.set(key, await upload(await compose(photo, i)));
-    }
-    s.clip = cache.get(key);
-  }
-  return finish(p, steps, model);
+  const count = remix(source, pics, title, claims).shots.length;
+  if (
+    muse &&
+    count > 5 &&
+    !confirm("将提交 " + count + " 个 Muse 镜头，按量计费。继续吗？")
+  )
+    return;
+  await submit({
+    video: source.id,
+    filename: source.name,
+    photos,
+    title,
+    claims,
+    model,
+    mode: motion.value,
+    confirmed: count,
+    confirmPlain: !!gateway.plain,
+  });
+  $("#activity").hidden = false;
+  $("#activity span").textContent = "已提交，可关页或继续制作";
+  ref = null;
+  goods = [];
+  demo = null;
+  $("#product").value = "";
+  $("#claims").value = "";
+  preview();
+  refreshJobs();
+  window.scrollTo(0, 0);
 }
 async function generate(task, confirmed = false) {
   if (!confirmed) confirmTransport();
@@ -782,6 +693,7 @@ document.addEventListener("click", (e) => {
   }
 });
 
+const refreshJobs = monitor(esc, showWorks);
 if (location.hash === "#works") page("works");
 
 const inspectMatch = matchUI({ post, page, esc });

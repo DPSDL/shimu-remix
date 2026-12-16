@@ -1,6 +1,8 @@
-const story = new Image();
-story.src = "/story.png";
-await story.decode();
+const story = typeof Image === "undefined" ? null : new Image();
+if (story) {
+  story.src = "/story.png";
+  await story.decode();
+}
 export function draw(c, i) {
   const w = story.width / 4;
   c.getContext("2d").drawImage(
@@ -15,8 +17,13 @@ export function draw(c, i) {
     c.height,
   );
 }
-export function overlay(s, i, draft, sample) {
-  let c = document.createElement("canvas");
+export function overlay(
+  s,
+  i,
+  draft,
+  sample,
+  c = document.createElement("canvas"),
+) {
   c.width = 720;
   c.height = 1280;
   let g = c.getContext("2d");
@@ -31,7 +38,8 @@ export function overlay(s, i, draft, sample) {
     }
   }
   g.textAlign = "center";
-  g.font = "bold 36px sans-serif";
+  g.font =
+    "bold 36px " + (story ? "sans-serif" : "Noto Sans CJK SC, sans-serif");
   let lines = [""];
   for (const ch of s.line) {
     if (ch === "\n" || g.measureText(lines.at(-1) + ch).width > 640)

@@ -1,3 +1,5 @@
+import { queue, limit } from "./queue.mjs";
+import { submission, produce } from "./background.mjs";
 import { series } from "./series.mjs";
 import { match } from "./match.mjs";
 import { library } from "./works.mjs";
@@ -17,7 +19,7 @@ import { pipeline } from "node:stream/promises";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
-await mkdir(".data", { recursive: true });
+await mkdir(".data/works", { recursive: true });
 const works = library(".data");
 const port = Number(process.env.PORT || 4386),
   host = "127.0.0.1:" + port;
@@ -129,19 +131,26 @@ async function upload(req, url) {
           cuts.push(t);
       }
     }
+    if (url.searchParams.has("detect"))
+      await writeFile(
+        path + ".cuts",
+        JSON.stringify({ id, duration, kind, cuts }),
+      );
     return { id, duration: kind === "image" ? 0 : duration, kind, cuts };
   } catch (e) {
     await rm(path, { force: true });
     throw e;
   }
 }
-let rendering = false;
+const encode = limit(1);
+const kinetic = (...args) => encode(() => encodeKinetic(...args));
+const assemble = (...args) => encode(() => encodeShots(...args));
 async function render(req) {
   let buf = [];
   for await (const part of req) buf.push(part);
   return assemble(JSON.parse(Buffer.concat(buf)));
 }
-async function kinetic(req, url) {
+async function encodeKinetic(req, url) {
   const frames = Number(url.searchParams.get("frames")),
     bpm = Number(url.searchParams.get("bpm")),
     phase = Number(url.searchParams.get("phase"));
@@ -155,8 +164,7 @@ async function kinetic(req, url) {
       phase >= 0 &&
       phase <= 0.72,
   );
-  check(!rendering, "已有导出任务，请稍后再试");
-  rendering = true;
+
   const dir = ".data/" + randomUUID();
   try {
     await mkdir(dir);
@@ -222,13 +230,10 @@ async function kinetic(req, url) {
     await rename(output, media(id));
     return { id };
   } finally {
-    rendering = false;
     await rm(dir, { recursive: true, force: true });
   }
 }
-async function assemble(shots, exact = false) {
-  check(!rendering, "已有导出任务，请稍后再试");
-  rendering = true;
+async function encodeShots(shots, exact = false) {
   const dir = ".data/" + randomUUID();
   try {
     await mkdir(dir);
@@ -347,7 +352,6 @@ async function assemble(shots, exact = false) {
     await rename(dir + "/out.mp4", media(id));
     return { id };
   } finally {
-    rendering = false;
     await rm(dir, { recursive: true, force: true });
   }
 }
@@ -484,6 +488,18 @@ async function script(req, path) {
     writing = false;
   }
 }
+const command = await queue(".data/background", (j, stage) =>
+  produce(j, stage, {
+    media,
+    probe,
+    input,
+    frame,
+    assemble,
+    kinetic,
+    works,
+    video: (data) => videoTask(data, { picture: (id) => frame(id), normalize }),
+  }),
+);
 http
   .createServer(async (req, res) => {
     try {
@@ -587,6 +603,21 @@ http
           });
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(task));
+          return;
+        }
+        if (path === "/background") {
+          check(Number(req.headers["content-length"]) <= 24000);
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const data = JSON.parse(Buffer.concat(chunks));
+          const result = await command({
+            ...data,
+            input:
+              data.op === "submit" ? await submission(data, media) : undefined,
+          });
+          res.setHeader("Content-Type", "application/json");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(JSON.stringify(result));
           return;
         }
         if (path === "/series") {

@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { queue } from "../queue.mjs";
+import { produce } from "../background.mjs";
+async function temp(t) {
+  const dir = await mkdtemp(join(tmpdir(), "shimu-queue-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
+  return dir;
+}
+async function until(fn) {
+  for (let i = 0; i < 150; i++) {
+    if (await fn()) return;
+    await delay(10);
+  }
+  assert.fail("任务状态未按预期改变");
+}
+test("3 个并发槽，重复请求不重复执行，暂停等待项和恢复", async (t) => {
+  const dir = await temp(t);
+  const gate = Promise.withResolvers(),
+    calls = [];
+  const run = await queue(dir, async (j) => {
+    calls.push(j.id);
+    await gate.promise;
+    return { id: j.id };
+  });
+  const ids = Array.from({ length: 5 }, () => randomUUID());
+  for (const id of [...ids, ids[0]])
+    await run({ op: "submit", input: { name: "a" }, id });
+  await until(() => calls.length === 3);
+  const list = () => run({ op: "list", ids });
+  assert.deepEqual(
+    (await list()).map((j) => j.state),
+    ["running", "running", "running", "queued", "queued"],
+  );
+  await run({ op: "pause", id: ids[3] });
+  gate.resolve();
+  await until(async () => (await list()).filter((j) => j.output).length === 4);
+  assert.equal(calls.includes(ids[3]), false);
+  await run({ op: "resume", id: ids[3] });
+  await until(async () => (await list()).every((j) => j.output));
+  assert.equal(calls.length, 5);
+});
+test("重启仅自动恢复排队任务，运行中的计费任务需手动继续", async (t) => {
+  const dir = await temp(t),
+    ids = [randomUUID(), randomUUID()];
+  for (const [i, id] of ids.entries())
+    await writeFile(
+      join(dir, id + ".json"),
+      JSON.stringify({ id, state: i ? "queued" : "running" }),
+    );
+  const run = await queue(dir, async (j) => ({ id: j.id }));
+  await until(async () => (await run({ op: "list", ids }))[1].output);
+  assert.equal((await run({ op: "list", ids }))[0].state, "paused");
+});
+test("模拟 Muse 中途暂停后沿用令牌，从断点继续，已生成镜头不重新提交", async () => {
+  const calls = [];
+  const j = {
+    name: "测试",
+    input: {
+      mode: "muse-video",
+      source: { id: "a", name: "a", duration: 6, cuts: [0, 3] },
+      pics: [{ id: "b" }],
+      title: "a",
+      claims: "",
+    },
+    done: 0,
+  };
+  const h = {
+    video: async (req) => {
+      calls.push(req.token);
+      if (calls.length === 1) j.pause = true;
+      return { status: "succeeded", clip: { id: "z" } };
+    },
+    assemble: async (rows) => {
+      assert.deepEqual(
+        rows.map((r) => r.clip),
+        ["z", "z"],
+      );
+      return { id: "film" };
+    },
+    works: { publish: (f) => f },
+  };
+  await produce(j, async () => {}, h);
+  assert.equal(j.done, 1);
+  j.pause = false;
+  assert.equal((await produce(j, async () => {}, h)).id, "film");
+  assert.deepEqual(calls, j.tokens);
+});

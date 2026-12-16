@@ -1,3 +1,4 @@
+import { styles, styledFrame } from "./styles.mjs";
 const sets = [
   ["#FF7948", "#9DE5D9", "橘子汽水", "ORANGE SODA"],
   ["#80B6FF", "#F65163", "晴空蓝调", "SKY BLUE"],
@@ -24,8 +25,8 @@ export const templateName = (style) =>
   style === "palette" ? "色卡变装" : "滑切海报";
 
 // Keep interior whites, removing only border-connected white studio backgrounds.
-function prepare(im) {
-  const c = document.createElement("canvas"),
+function prepare(im, canvasFactory) {
+  const c = canvasFactory(),
     s = Math.min(1, 1000 / Math.max(im.width, im.height));
   const w = (c.width = Math.max(1, Math.round(im.width * s))),
     h = (c.height = Math.max(1, Math.round(im.height * s)));
@@ -131,25 +132,41 @@ export function editedProject(p, shots) {
     shots: edited,
   };
 }
-export async function renderKinetic(p, { post, progress }) {
+export async function renderKinetic(
+  p,
+  {
+    post,
+    progress,
+    canvasFactory = () => document.createElement("canvas"),
+    load,
+    preview,
+  },
+) {
   const { bpm, phase, style } = p.rhythm,
     frames = Math.round(25 * p.ref.duration),
     palette = style === "palette";
-  const canvas = document.createElement("canvas");
+  const canvas = canvasFactory();
   canvas.width = 720;
   canvas.height = 1280;
   const g = canvas.getContext("2d", { alpha: false });
   const images = [];
   for (const pic of p.products) {
+    if (load) {
+      images.push(prepare(await load(pic.id), canvasFactory));
+      continue;
+    }
     const im = new Image();
     im.src = "/media/" + encodeURIComponent(pic.id);
     await im.decode();
-    images.push(prepare(im));
+    images.push(prepare(im, canvasFactory));
   }
   function text(value, x, y, size, max, color = ink, weight = 800) {
     g.fillStyle = color;
     g.font =
-      weight + " " + size + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+      weight +
+      " " +
+      size +
+      'px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif';
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillText(value, x, y, max);
@@ -163,6 +180,9 @@ export async function renderKinetic(p, { post, progress }) {
     g.shadowBlur = 16;
     g.shadowOffsetY = 10;
   }
+  const theme = styles
+    .slice(1)
+    .find(([id]) => id === p.rhythm.theme && id !== "palette");
   function draw(t, i) {
     const shot = p.shots[i],
       u = t - shot.start,
@@ -178,6 +198,15 @@ export async function renderKinetic(p, { post, progress }) {
       (p.shots.length > 1 &&
         i === p.shots.length - 1 &&
         v < Math.min(0.82, shot.seconds * 0.45));
+    if (theme)
+      return styledFrame(g, theme, images[shot.productIndex], text, {
+        i,
+        enter,
+        leave,
+        punch,
+        u,
+        shot,
+      });
     rect("#fffdf6", 0, 0, 720, 1280);
     if (palette) {
       const colors = end
@@ -305,22 +334,28 @@ export async function renderKinetic(p, { post, progress }) {
     );
     g.restore();
   }
+  if (preview) {
+    draw(0.55, 0);
+    return canvas;
+  }
   let i = 0,
     bytes = 0;
   const parts = [];
   for (let f = 0; f < frames; f++) {
     while (i + 1 < p.shots.length && f / 25 >= p.shots[i + 1].start) i++;
     draw(f / 25, i);
-    const part = await new Promise((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.91),
-    );
+    const part = load
+      ? await canvas.encode("jpeg", 91)
+      : await new Promise((resolve) =>
+          canvas.toBlob(resolve, "image/jpeg", 0.91),
+        );
     if (!part) throw Error("动效帧编码失败");
-    bytes += part.size;
+    bytes += part.size ?? part.length;
     if (bytes > 319 * 1024 ** 2) throw Error("动效过大，请缩短参考视频");
     parts.push(part);
-    if (f % 10 === 0) progress(Math.floor((f / frames) * 100));
+    if (f % 25 === 0) await progress(Math.floor((f / frames) * 100));
   }
-  progress(100);
+  await progress(100);
   return post(
     "/kinetic?" +
       new URLSearchParams({
@@ -329,6 +364,6 @@ export async function renderKinetic(p, { post, progress }) {
         phase,
         ...(p.mute ? { mute: 1 } : {}),
       }),
-    new Blob(parts),
+    load ? parts : new Blob(parts),
   );
 }

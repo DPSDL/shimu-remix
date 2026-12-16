@@ -37,6 +37,10 @@
           </h1>
           <p>上传参考视频和商品图，沿用原片节奏，生成你的商品短片</p>
         </div>
+        <div id="activity" hidden>
+          <span></span>
+          <button data-page="works" class="link">查看进度 →</button>
+        </div>
         <form id="maker">
           <div class="pair">
             <div class="slot" id="refslot">
@@ -143,6 +147,10 @@
       <section id="works" hidden>
         <h2>我的作品</h2>
         <p>查看、下载成片，或对照参考原片</p>
+        <button class="link" data-page="create">＋ 继续制作</button>
+        <p id="network"></p>
+        <div id="tasks"></div>
+        <div id="history"></div>
         <div id="library"></div>
       </section>
       <section id="match" hidden>
@@ -159,7 +167,7 @@
     <dialog id="progress" aria-labelledby="task">
       <h2 id="task">正在复刻</h2>
       <ol></ol>
-      <p>本机处理期间请保持页面打开</p>
+      <p>素材上传及提交期间请勿关页，提交后可离开</p>
       <button id="pause" hidden>暂停后续镜头</button>
     </dialog>
     <script type="module" src="home.mjs"></script>

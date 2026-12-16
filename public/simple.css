@@ -1,0 +1,151 @@
+#simple {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: clamp(15px, 3vw, 32px);
+  box-shadow: 0 12px 45px #40288509;
+}
+.drops,
+#styles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+.drops label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  padding: 24px 6px;
+  border: 1px dashed #c7bdf0;
+  border-radius: 16px;
+  background: #faf9ff;
+  cursor: pointer;
+  text-align: center;
+  gap: 5px;
+}
+.drops label:hover,
+.drops label.over {
+  background: #f1ecff;
+}
+.thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary);
+  font-size: 30px;
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  background: white;
+  box-shadow: 0 3px 14px #38208013;
+  margin-bottom: 7px;
+  overflow: hidden;
+}
+.thumb :is(video, img) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#simple small,
+#hint {
+  color: #726e80;
+  font-size: 13px;
+}
+.bar,
+#notice,
+.extra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.bar {
+  margin: 24px 0 12px;
+}
+#simple h2 {
+  font-size: 18px;
+}
+#styles {
+  grid-template-columns: repeat(6, 1fr);
+  gap: 10px;
+  margin-bottom: 20px;
+}
+#styles button {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  padding: 5px 5px 10px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  font-size: 14px;
+}
+#styles button[aria-pressed="true"] {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+#styles button[aria-pressed="true"]:after {
+  position: absolute;
+  content: "✓";
+  right: 9px;
+  top: 9px;
+  background: var(--primary);
+  color: white;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+}
+#styles canvas {
+  border-radius: 9px;
+  width: 100%;
+  height: 106px;
+  object-fit: cover;
+}
+#simple summary {
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 12px 0;
+}
+.extra {
+  padding: 12px 0;
+  font-size: 13px;
+}
+.extra input,
+.extra select {
+  padding: 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+}
+#simple .submit {
+  margin-bottom: 0;
+}
+#notice {
+  margin-top: 14px;
+  background: #eee9ff;
+  color: #5232bf;
+  border-radius: 16px;
+  padding: 16px;
+}
+@media (max-width: 760px) {
+  #styles {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  #styles canvas {
+    height: 75px;
+  }
+  .drops small {
+    max-width: 125px;
+  }
+  .drops {
+    gap: 8px;
+  }
+  #simple .primary {
+    width: 100%;
+  }
+  .hero h1 {
+    font-size: 31px;
+  }
+}
