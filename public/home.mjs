@@ -427,8 +427,7 @@ async function loadModels() {
     const { models, muse } = await (await fetch("/models")).json();
     gateway = muse || {};
     motion.disabled = false;
-    motion.querySelector('[value="match"]').disabled =
-      !gateway.enabled || !models.length;
+    motion.querySelector('[value="match"]').disabled = !models.length;
     motion.querySelector('[value="muse-video"]').disabled =
       !gateway.enabled && !gateway.plain;
     if (gateway.defaultVideo && gateway.enabled) {

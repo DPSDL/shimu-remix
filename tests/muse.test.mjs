@@ -39,6 +39,10 @@ test("区分 Muse 周额度、日额度和普通失败", () => {
   );
   assert.equal(videoLimit({ message: "Daily video generation limit" }), true);
   assert.equal(videoLimit("timeout"), false);
+  assert.equal(
+    videoLimit("暂无未冷却的可用视频账号，请稍后再试或导入新账号"),
+    "unavailable",
+  );
   assert.equal(videoLimit(null), false);
 });
 

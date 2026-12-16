@@ -160,6 +160,8 @@ const validTask = (t) =>
   typeof t === "string" && /^[a-z0-9_-]{1,180}$/i.test(t);
 export function videoLimit(error) {
   const message = typeof error === "string" ? error : error?.message;
+  if (/暂无未冷却|暂无可用视频账号|no available video account/i.test(message))
+    return "unavailable";
   if (/weekly video generation limit/i.test(message)) return "weekly";
   return /daily video generation limit/i.test(message);
 }

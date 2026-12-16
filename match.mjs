@@ -318,8 +318,13 @@ async function animate(j, h) {
         }
         if (out.status === "failed") {
           s.failed = true;
-          s.stage = out.limit ? "额度不足" : "生成失败";
-          if (out.limit) limited = true;
+          s.stage =
+            out.limit === "unavailable"
+              ? "暂无可用账号"
+              : out.limit
+                ? "额度不足"
+                : "生成失败";
+          if (out.limit) limited = out.limit;
           break;
         }
         if (out.id) {
@@ -337,7 +342,12 @@ async function animate(j, h) {
     },
     () => j.pause || limited,
   );
-  if (limited) throw Error("Muse 额度不足，已停止提交后续镜头");
+  if (limited)
+    throw Error(
+      limited === "unavailable"
+        ? "网关暂无可用视频账号，已暂停后续提交。"
+        : "Muse 额度不足，已停止提交后续镜头",
+    );
 }
 export async function match(data, h) {
   if (data.op === "inspect") return inspect(data, h);
@@ -353,16 +363,18 @@ export async function match(data, h) {
   if (["planning", "generating", "rendering"].includes(j.state))
     j.state = "paused";
   if (op === "status" || op === "pause" || j.state === "done") return j;
-  ensure(museConfig().enabled, "需启用 Muse 网关");
+  if (["retry", "generate"].includes(op))
+    ensure(museConfig().enabled, "需启用 Muse 网关");
   ensure(["prepare", "generate", "preview", "retry"].includes(op), "操作无效");
   const ready = j.plan && j.shots.every((s) => s.anchor);
   if (op === "prepare") ensure(!ready, "关键帧已就绪");
   else ensure(ready, "需先完成关键帧换品");
-  if (op === "preview")
-    ensure(
-      j.shots.every((s) => s.failed || s.clip),
-      "有未完成镜头",
-    );
+  if (
+    op === "preview" &&
+    j.preview?.missing === j.shots.filter((s) => !s.clip).length
+  )
+    return j;
+  const priorState = j.state;
   if (op === "retry") {
     ensure(
       j.shots.some((s) => s.failed),
@@ -398,8 +410,14 @@ export async function match(data, h) {
         else {
           j.state = "rendering";
           await save(j);
-          j.output = await renderMatch(j, h);
-          j.state = "done";
+          const output = await renderMatch(j, h);
+          if (op === "preview") {
+            j.preview = output;
+            j.state = priorState;
+          } else {
+            j.output = output;
+            j.state = "done";
+          }
         }
       }
     } catch (e) {
@@ -529,8 +547,7 @@ async function renderMatch(j, h) {
       j.name +
       " · 高相似度" +
       (missing ? " · " + missing + " 镜静帧预览" : "") +
-      "." +
-      "mp4";
+      ".mp4";
     return h.works.publish(
       { id, name, frames, missing },
       { "x-work-name": encodeURIComponent(name), "x-work-ref": j.video },

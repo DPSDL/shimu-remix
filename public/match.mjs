@@ -37,16 +37,20 @@ export function matchUI({ post, page, esc }) {
     let controls = "";
     if (state === "quote" || (state === "paused" && (!j.plan || n < count)))
       controls = action("prepare", n ? "继续关键帧换品" : "分析并换品");
-    else if (["ready", "paused"].includes(state))
-      controls = action(
-        "generate",
-        state === "ready" ? "开始并行生成" : "继续未完成镜头",
-      );
-    else if (state === "partial")
-      controls =
-        action("retry", "重试失败的 " + failed + " 镜") +
-        action("preview", "用换品静帧补齐预览");
-    else if (active(state) && state !== "rendering")
+    else if (["ready", "partial", "paused"].includes(state)) {
+      if (failed)
+        controls = action(
+          "retry",
+          "重试失败并继续剩余 " + (count - done) + " 镜",
+        );
+      else
+        controls = action(
+          "generate",
+          state === "ready" ? "开始并行生成" : "继续未完成镜头",
+        );
+      if (!j.preview || j.preview.missing !== count - done)
+        controls += action("preview", "先看节奏预览 · 不调用 Muse");
+    } else if (active(state) && state !== "rendering")
       controls = action("pause", j.pause ? "正在等待在途任务" : "暂停后续提交");
     const notice =
       state === "quote"
@@ -55,16 +59,19 @@ export function matchUI({ post, page, esc }) {
           " 次图片编辑。确认换品效果后才提交 Muse。"
         : j.plan?.summary ||
           "保留原片画幅，按起始、中间、结束三帧分析每个镜头。";
+    const output = j.output || j.preview;
     const note =
       j.error ||
-      (state === "done" && j.output.missing
-        ? "预览含 " + j.output.missing + " 个静帧补位镜头。"
+      (output?.missing
+        ? output.missing === count
+          ? "当前是全静帧节奏预览，无动态动作和声音。"
+          : "预览含 " + output.missing + " 个静帧补位镜头。"
         : "");
     $("#matchTop").innerHTML =
       `<small>高相似度复刻　/　${j.duration.toFixed(2)} 秒　/　${count} 镜</small><h2>${esc(j.name)}</h2><b>${labels[state]}　·　换品 ${n}/${count}　·　视频 ${done}/${count}</b><progress max="${count * 2}" value="${n + done}"></progress><p>${esc(notice)}</p><p>原片节奏 · 每镜 3 个参考帧 · 最多 3 镜并行 · 保留 Muse 动作原声</p>${note ? `<p role="alert">${esc(note)}</p>` : ""}<div class="matchActions">${controls}<a href="/media/${j.video}" target="_blank" rel="noopener">查看原片</a></div>`;
-    if (j.output && !$("#matchOutput video"))
+    if (output && $("#matchOutput video")?.dataset.id !== output.id)
       $("#matchOutput").innerHTML =
-        `<video src="/media/${j.output.id}" controls playsinline></video><a download="${esc(j.output.name)}" href="/media/${j.output.id}">下载成片</a>`;
+        `<video data-id="${output.id}" src="/media/${output.id}" controls playsinline></video><a download="${esc(output.name)}" href="/media/${output.id}">${j.output ? "下载成片" : "下载节奏预览"}</a>`;
     $("#matchGrid").innerHTML = shots
       .map(
         (s, i) =>
