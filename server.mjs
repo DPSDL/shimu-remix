@@ -1,3 +1,4 @@
+import { match } from "./match.mjs";
 import { library } from "./works.mjs";
 import { archive, inspect, master } from "./factory.mjs";
 import { auditFrames } from "./ai.mjs";
@@ -574,6 +575,23 @@ http
           });
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(task));
+          return;
+        }
+        if (path === "/match") {
+          check(Number(req.headers["content-length"]) <= 12000);
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const data = JSON.parse(Buffer.concat(chunks));
+          const result = await match(data, {
+            media,
+            probe,
+            run,
+            input,
+            frame,
+            works,
+          });
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(result));
           return;
         }
         if (path === "/muse") {

@@ -112,7 +112,8 @@
               </select>
               <label for="motion">视频模式</label>
               <select id="motion" disabled>
-                <option value="auto">自动卡点</option>
+                <option value="match" disabled>高相似度 · Muse 并行</option>
+                <option value="auto" selected>自动卡点</option>
                 <option value="palette">色卡变装</option>
                 <option value="slide">滑切海报</option>
                 <option value="">图文样片</option>
@@ -126,6 +127,7 @@
               <i data-icon="sparkles"></i>一键复刻
             </button>
           </div>
+          <a id="lastMatch" hidden>查看最近的高相似度任务 →</a>
           <div id="resume" hidden>
             <span></span><button type="button" id="continue">继续任务</button
             ><button type="button" id="retry" hidden>重试失败镜头</button
@@ -146,6 +148,15 @@
         <h2>我的作品</h2>
         <p>云端成片与本机记录 · 精修项目保存在原浏览器</p>
         <div id="library"></div>
+      </section>
+      <section id="match" hidden>
+        <button data-page="create" class="link">← 返回复刻</button>
+        <div class="matchPanel">
+          <div id="matchTop"></div>
+          <div id="matchOutput"></div>
+        </div>
+        <p id="matchError" role="alert"></p>
+        <div id="matchGrid"></div>
       </section>
       <section id="result" hidden></section>
     </main>

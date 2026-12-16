@@ -1,0 +1,137 @@
+const key = "shimu-match";
+const labels = {
+  quote: "已识别切点",
+  planning: "分析动作 · 关键帧换品",
+  ready: "检查换品效果",
+  generating: "Muse 并行生成",
+  rendering: "按原片切点合成",
+  paused: "已暂停",
+  partial: "部分镜头生成失败",
+  done: "成片已导出",
+};
+const active = (s) => ["planning", "generating", "rendering"].includes(s);
+const time = (n) => (n / 30).toFixed(2);
+export function matchUI({ post, page, esc }) {
+  const $ = (s) => document.querySelector(s);
+  const base = $("#match");
+  const banner = $("#lastMatch");
+  let timer,
+    current,
+    busy = false;
+  const send = (data) => post("/match", JSON.stringify(data));
+  function remember(id) {
+    banner.hidden = false;
+    banner.href = "#match=" + id;
+    try {
+      localStorage.setItem(key, id);
+    } catch {}
+  }
+  function draw(j) {
+    const { shots, state } = j,
+      count = shots.length,
+      done = shots.filter((s) => s.clip).length,
+      n = shots.filter((s) => s.anchor).length,
+      failed = shots.filter((s) => s.failed).length;
+    const action = (op, text) =>
+      `<button class="primary" data-op="${op}">${text}</button>`;
+    let controls = "";
+    if (state === "quote" || (state === "paused" && (!j.plan || n < count)))
+      controls = action("prepare", n ? "继续关键帧换品" : "分析并换品");
+    else if (["ready", "paused"].includes(state))
+      controls = action(
+        "generate",
+        state === "ready" ? "开始并行生成" : "继续未完成镜头",
+      );
+    else if (state === "partial")
+      controls =
+        action("retry", "重试失败的 " + failed + " 镜") +
+        action("preview", "用换品静帧补齐预览");
+    else if (active(state) && state !== "rendering")
+      controls = action("pause", j.pause ? "正在等待在途任务" : "暂停后续提交");
+    const notice =
+      state === "quote"
+        ? "预计 1 次剧本分析、" +
+          Math.ceil(count / 4) +
+          " 次图片编辑。确认换品效果后才提交 Muse。"
+        : j.plan?.summary ||
+          "保留原片画幅，按起始、中间、结束三帧分析每个镜头。";
+    const note =
+      j.error ||
+      (state === "done" && j.output.missing
+        ? "预览含 " + j.output.missing + " 个静帧补位镜头。"
+        : "");
+    $("#matchTop").innerHTML =
+      `<small>高相似度复刻　/　${j.duration.toFixed(2)} 秒　/　${count} 镜</small><h2>${esc(j.name)}</h2><b>${labels[state]}　·　换品 ${n}/${count}　·　视频 ${done}/${count}</b><progress max="${count * 2}" value="${n + done}"></progress><p>${esc(notice)}</p><p>原片节奏 · 每镜 3 个参考帧 · 最多 3 镜并行 · 保留 Muse 动作原声</p>${note ? `<p role="alert">${esc(note)}</p>` : ""}<div class="matchActions">${controls}<a href="/media/${j.video}" target="_blank" rel="noopener">查看原片</a></div>`;
+    if (j.output && !$("#matchOutput video"))
+      $("#matchOutput").innerHTML =
+        `<video src="/media/${j.output.id}" controls playsinline></video><a download="${esc(j.output.name)}" href="/media/${j.output.id}">下载成片</a>`;
+    $("#matchGrid").innerHTML = shots
+      .map(
+        (s, i) =>
+          `<div class="record"><small>镜 ${String(i + 1).padStart(2, "0")}　${time(s.from)}–${time(s.from + s.frames)}s</small>${s.anchor ? `<a href="/media/${s.anchor}" target="_blank" rel="noopener"><img src="/media/${s.anchor}" alt="换品首帧"></a>` : ""}<b>${esc(s.stage)}${s.stage === "生成中" && Number.isFinite(s.progress) ? " " + s.progress + "%" : ""}</b>${s.clip ? `<a href="/media/${s.clip.id}" target="_blank" rel="noopener">查看动态镜头 · ${s.clip.audio ? "含音轨" : "无音轨"}</a>` : ""}<p>${esc(j.plan?.shots[i]?.action || "")}</p></div>`,
+      )
+      .join("");
+  }
+  async function refresh(op = "status") {
+    if (busy || !current) return;
+    const id = current;
+    busy = true;
+    clearTimeout(timer);
+    try {
+      const j = await send({ op, id });
+      if (id !== current) return;
+      $("#matchError").textContent = "";
+      draw(j);
+      if (active(j.state)) timer = setTimeout(() => refresh(), 5000);
+    } catch (e) {
+      $("#matchError").textContent =
+        e.message + " · 刷新页面查询原任务，不会重新提交。";
+    } finally {
+      busy = false;
+    }
+  }
+  function open(id) {
+    if (!/^[a-f0-9-]{36}$/.test(id)) return;
+    current = id;
+    remember(id);
+    page("match");
+    history.replaceState(null, "", "#match=" + id);
+    $("#matchOutput").innerHTML = "";
+    $("#matchTop").textContent = "正在读取分镜…";
+    $("#matchGrid").innerHTML = "";
+    refresh();
+  }
+  base.onclick = (e) => {
+    const btn = e.target.closest("[data-op]");
+    if (!btn || busy) return;
+    const op = btn.dataset.op;
+    const total = $("#matchGrid").children.length;
+    if (
+      op === "prepare" &&
+      !confirm(
+        "将参考帧和商品图发给配置的模型做分析和图片编辑，可能计费。请确认拥有素材使用权限。",
+      )
+    )
+      return;
+    if (
+      ["generate", "retry"].includes(op) &&
+      !confirm(
+        "全片 " +
+          total +
+          " 镜，按每镜 5 秒申请。仅提交待生成镜头，明确失败后重试会重新计费。公网 HTTP 网关可能泄露密钥和素材。继续？",
+      )
+    )
+      return;
+    refresh(op);
+  };
+  banner.onclick = (e) => {
+    e.preventDefault();
+    open(banner.hash.slice(7));
+  };
+  try {
+    const old = localStorage.getItem(key);
+    if (old) remember(old);
+  } catch {}
+  if (location.hash.startsWith("#match=")) open(location.hash.slice(7));
+  return async (data) => open((await send({ op: "inspect", ...data })).id);
+}

@@ -1,3 +1,4 @@
+import { matchUI } from "./match.mjs";
 import { labelShots, renderKinetic, templateName } from "./kinetic.mjs";
 import { icon } from "./icons.mjs";
 import { remix } from "./remix.mjs";
@@ -314,6 +315,11 @@ function resumeBanner() {
 }
 const kinetic = () => ["auto", "slide", "palette"].includes(motion.value);
 function explain() {
+  if (motion.value === "match") {
+    $("#scope").textContent =
+      "分析首中尾动作，先替换商品再用 Muse 并行生成。支持 1–60 秒、最多 24 镜。按量计费，原片与商品须有权使用。";
+    return;
+  }
   const info = modelChoice.value
     ? "关键帧、商品缩略图与文案发送至配置的 GPT 服务，按量计费。"
     : "本机编排脚本。";
@@ -421,6 +427,8 @@ async function loadModels() {
     const { models, muse } = await (await fetch("/models")).json();
     gateway = muse || {};
     motion.disabled = false;
+    motion.querySelector('[value="match"]').disabled =
+      !gateway.enabled || !models.length;
     motion.querySelector('[value="muse-video"]').disabled =
       !gateway.enabled && !gateway.plain;
     if (gateway.defaultVideo && gateway.enabled) {
@@ -464,6 +472,8 @@ function confirmTransport() {
 }
 async function make() {
   const model = modelChoice.value;
+  if (motion.value === "match" && !model)
+    throw Error("高相似度复刻需要选择剧本模型");
   const muse = motion.value === "muse-video";
   if (muse && loadJob()) throw Error("请先继续已有的 Muse 任务，或移除进度");
   if (muse) confirmTransport();
@@ -494,6 +504,16 @@ async function make() {
   }
   const pics = [];
   for (const f of goods) pics.push(await upload(f));
+  if (motion.value === "match")
+    return inspectMatch({
+      video: source.id,
+      photos: pics.map((f) => f.id),
+      model,
+      brief: [$("#product").value, $("#claims").value]
+        .filter(Boolean)
+        .join("，"),
+      name: $("#product").value,
+    });
   const p = remix(
     rhythm ? { ...source, cuts: rhythm.anchors } : source,
     pics,
@@ -765,3 +785,5 @@ document.addEventListener("click", (e) => {
 });
 
 if (location.hash === "#works") page("works");
+
+const inspectMatch = matchUI({ post, page, esc });

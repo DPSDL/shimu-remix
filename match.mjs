@@ -1,0 +1,541 @@
+import { randomUUID } from "node:crypto";
+import { readFile, writeFile, rename, mkdir, rm } from "node:fs/promises";
+import { replaceSheet } from "./anchors.mjs";
+import { adapt } from "./ai.mjs";
+import { videoTask, museConfig } from "./muse.mjs";
+const running = new Map();
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const uid = (ext) => randomUUID() + "." + ext;
+function ensure(ok, reason) {
+  if (!ok) throw Error(reason);
+}
+export function timeline(duration, points) {
+  const end = Math.round(duration * 30);
+  ensure(end >= 30 && end <= 1800, "高相似度支持 1–60 秒");
+  const cuts = [0];
+  for (const pt of points) {
+    const frame = Math.round(pt * 30);
+    if (frame - cuts.at(-1) >= 8 && end - frame >= 8) cuts.push(frame);
+  }
+  // Split otherwise unbounded takes without moving any detected cuts.
+  const list = [];
+  for (const [i, start] of cuts.entries()) {
+    const length = (cuts[i + 1] ?? end) - start;
+    const n = Math.ceil(length / 150);
+    for (let k = 0; k < n; k++) {
+      const from = start + Math.round((k * length) / n);
+      const frames = start + Math.round(((k + 1) * length) / n) - from;
+      list.push({
+        from,
+        frames,
+        keys: [from + 1, from + Math.floor(frames / 2), from + frames - 2],
+      });
+    }
+  }
+  ensure(list.length <= 24, "切点超过 24 个，请分段上传以控制费用");
+  return list;
+}
+export async function pool(items, count, fn, stop = () => false) {
+  let cursor = 0,
+    failure;
+  async function worker() {
+    while (cursor < items.length && !stop() && !failure) {
+      const item = items[cursor++];
+      try {
+        await fn(item);
+      } catch (e) {
+        failure = e;
+      }
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(count, items.length) }, worker),
+  );
+  if (failure) throw failure;
+}
+const jobfile = (id) => ".data/match-" + id + ".json";
+async function save(j) {
+  const f = jobfile(j.id);
+  const str = JSON.stringify(j);
+  const w = (writes.get(j.id) || Promise.resolve())
+    .catch(() => {})
+    .then(async () => {
+      await writeFile(f + ".tmp", str, { mode: 0o600 });
+      await rename(f + ".tmp", f);
+    });
+  writes.set(j.id, w);
+  try {
+    await w;
+  } finally {
+    if (writes.get(j.id) === w) writes.delete(j.id);
+  }
+}
+const writes = new Map();
+async function inspect(input, h) {
+  const { video, photos, brief = "", model } = input;
+  ensure(
+    typeof video === "string" && /\.(mp4|webm|mov)$/.test(video),
+    "缺少参考片",
+  );
+  ensure(
+    Array.isArray(photos) &&
+      photos.length > 0 &&
+      photos.length <= 8 &&
+      photos.every(
+        (f) =>
+          typeof f === "string" &&
+          /\.(jpg|jpeg|png|webp)$/.test(f) &&
+          h.media(f),
+      ),
+    "需要同款商品图",
+  );
+  ensure(
+    typeof brief === "string" &&
+      brief.length <= 200 &&
+      typeof model === "string" &&
+      model,
+    "请选剧本模型并缩短商品资料",
+  );
+  const f = h.media(video);
+  const meta = await h.probe(f);
+  const duration = +meta.format.duration;
+  ensure(duration >= 1 && duration <= 60, "高相似度支持 1–60 秒");
+  const info = await h.run("ffmpeg", [
+    "-hide_banner",
+    "-nostats",
+    ...h.input(f),
+    "-an",
+    "-vf",
+    "fps=30,scale=192:-2,scdet=threshold=9",
+    "-f",
+    "null",
+    "-",
+  ]);
+  const shots = timeline(
+    duration,
+    Array.from(info.matchAll(/lavfi.scd.time: ([\d.]+)/g), (m) => +m[1]),
+  );
+  const dims = await h.run("ffprobe", [
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "stream=width,height:stream_side_data=rotation",
+    "-of",
+    "json",
+    ...h.input(f),
+  ]);
+  const stream = JSON.parse(dims).streams[0];
+  let ratio = stream.width / stream.height;
+  if (Math.abs(stream.side_data_list?.[0]?.rotation) % 180 === 90)
+    ratio = 1 / ratio;
+  ensure(ratio >= 0.45 && ratio <= 2.2, "请使用常规横屏、方形或竖屏参考片");
+  const j = {
+    id: randomUUID(),
+    video,
+    photos,
+    model,
+    brief,
+    ratio,
+    shots,
+    duration,
+    state: "quote",
+    name: String(input.name || "商品短片").slice(0, 60),
+  };
+  for (const s of shots) {
+    s.token = randomUUID();
+    s.stage = "待处理";
+  }
+  await save(j);
+  return j;
+}
+async function prepare(j, h) {
+  const ff = (...args) => h.run("ffmpeg", ["-v", "error", "-y", ...args]);
+  const dir = ".data/" + j.id;
+  await mkdir(dir, { recursive: true });
+  try {
+    const products = [];
+    for (const [index, photo] of j.photos.entries()) {
+      const product = dir + "/product" + index + ".jpg";
+      products.push(product);
+      await ff(
+        ...h.input(h.media(photo)),
+        "-vf",
+        "scale=768:-2",
+        "-frames:v",
+        "1",
+        "-q:v",
+        "2",
+        product,
+      );
+    }
+    const groups = [];
+    for (let n = 0; n < j.shots.length; n += 4)
+      groups.push(j.shots.slice(n, n + 4));
+    const fit =
+      "scale=512:768:force_original_aspect_ratio=decrease,pad=512:768:(ow-iw)/2:(oh-ih)/2:white,setsar=1";
+    const stages = groups
+      .map((group, i) => ({ group, i }))
+      .filter(({ group }) => group.some((s) => !s.anchor));
+    const edits = async () =>
+      pool(
+        stages,
+        2,
+        async ({ group, i }) => {
+          const file = dir + "/sheet" + i + ".jpg",
+            edited = dir + "/out" + i + ".png";
+          const pick = group.map((s) => "eq(n," + s.keys[0] + ")").join("+");
+          await ff(
+            ...h.input(h.media(j.video)),
+            "-vf",
+            "fps=30,select='" +
+              pick +
+              "'," +
+              fit +
+              ",tpad=stop_mode=clone:stop=3,tile=2x2",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            file,
+          );
+          await replaceSheet(file, products, j.brief, edited);
+          const w = Math.round(Math.min(512, 768 * j.ratio) / 2) * 2,
+            height = Math.round(Math.min(768, 512 / j.ratio) / 2) * 2;
+          for (const [k, s] of group.entries()) {
+            const id = uid("jpg");
+            await ff(
+              ...h.input(edited),
+              "-vf",
+              `scale=1024:1536,crop=512:768:${(k % 2) * 512}:${Math.floor(k / 2) * 768},crop=${w}:${height}`,
+              "-frames:v",
+              "1",
+              "-q:v",
+              "2",
+              h.media(id),
+            );
+            s.anchor = id;
+            s.stage = "已换品";
+          }
+          await save(j);
+        },
+        () => j.pause,
+      );
+    const plan = async () => {
+      if (j.plan) return;
+      const frames = j.shots.map((s) => s.keys);
+      const pick = frames
+        .flat()
+        .map((n) => "eq(n," + n + ")")
+        .join("+");
+      await ff(
+        ...h.input(h.media(j.video)),
+        "-vf",
+        "fps=30,select='" + pick + "',scale=240:-2,tile=3x1",
+        "-fps_mode",
+        "passthrough",
+        "-q:v",
+        "3",
+        dir + "/strip%d.jpg",
+      );
+      const strips = await Promise.all(
+        frames.map(
+          async (_, i) =>
+            "data:image/jpeg;base64," +
+            (await readFile(dir + "/strip" + (i + 1) + ".jpg")).toString(
+              "base64",
+            ),
+        ),
+      );
+      j.plan = await adapt(
+        {
+          model: j.model,
+          video: j.video,
+          photos: j.photos,
+          brief: j.brief,
+          segments: j.shots.map((s) => s.frames / 30),
+          originalSound: true,
+        },
+        h.frame,
+        strips,
+      );
+      await save(j);
+    };
+    const results = await Promise.allSettled([plan(), edits()]);
+    for (const r of results) if (r.status === "rejected") throw r.reason;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+async function animate(j, h) {
+  const available = j.shots.filter((s) => !s.clip && !s.failed);
+  let limited = false;
+  await pool(
+    available,
+    3,
+    async (s) => {
+      const i = j.shots.indexOf(s),
+        shot = j.plan.shots[i];
+      const begin = Date.now();
+      s.stage = "提交中";
+      await save(j);
+      const task = {
+        token: s.token,
+        op: s.remote ? "poll" : "create",
+        image: s.anchor,
+        scene: true,
+        frameMode: j.ratio > 1.2 ? "16:9" : j.ratio > 0.85 ? "1:1" : "9:16",
+        seconds: 5,
+        brief:
+          "只出现附图中已替换完成的商品，保留衣物款式颜色。五秒完整演绎以下单个镜头动作，前中后分别对应起始、过渡、落幅。使用自然现场动作原声，不要人声、音乐、文字和水印。商品：" +
+          j.brief,
+        action: shot.action,
+      };
+      for (;;) {
+        const out = await videoTask(task, {
+          picture: h.frame,
+          normalize: async (temp) => {
+            const meta = await h.probe(temp);
+            ensure(
+              Number(meta.format.duration) > 0 &&
+                meta.streams.some((x) => x.codec_type === "video"),
+              "无有效视频",
+            );
+            const id = uid("mp4");
+            await rename(temp, h.media(id));
+            return {
+              id,
+              duration: Number(meta.format.duration),
+              audio: meta.streams.some((x) => x.codec_type === "audio"),
+            };
+          },
+        });
+        if (out.status === "succeeded") {
+          s.clip = out.clip;
+          s.stage = "完成";
+          break;
+        }
+        if (out.status === "failed") {
+          s.failed = true;
+          s.stage = out.limit ? "额度不足" : "生成失败";
+          if (out.limit) limited = true;
+          break;
+        }
+        if (out.id) {
+          s.remote = out.id;
+          task.op = "poll";
+        }
+        s.stage = out.status === "queued" ? "已提交" : "生成中";
+        s.progress = out.progress;
+        await save(j);
+        if (Date.now() - begin > 1200000)
+          throw Error("等待超时，请继续查询原任务");
+        await wait(6000);
+      }
+      await save(j);
+    },
+    () => j.pause || limited,
+  );
+  if (limited) throw Error("Muse 额度不足，已停止提交后续镜头");
+}
+export async function match(data, h) {
+  if (data.op === "inspect") return inspect(data, h);
+  const { id, op } = data;
+  ensure(typeof id === "string" && /^[a-f0-9-]{36}$/.test(id), "任务 ID 无效");
+  const active = running.get(id);
+  if (active) {
+    if (op === "pause") active.pause = true;
+    return active;
+  }
+  const j = JSON.parse(await readFile(jobfile(id), "utf8"));
+  if (running.has(id)) return running.get(id);
+  if (["planning", "generating", "rendering"].includes(j.state))
+    j.state = "paused";
+  if (op === "status" || op === "pause" || j.state === "done") return j;
+  ensure(museConfig().enabled, "需启用 Muse 网关");
+  ensure(["prepare", "generate", "preview", "retry"].includes(op), "操作无效");
+  const ready = j.plan && j.shots.every((s) => s.anchor);
+  if (op === "prepare") ensure(!ready, "关键帧已就绪");
+  else ensure(ready, "需先完成关键帧换品");
+  if (op === "preview")
+    ensure(
+      j.shots.every((s) => s.failed || s.clip),
+      "有未完成镜头",
+    );
+  if (op === "retry") {
+    ensure(
+      j.shots.some((s) => s.failed),
+      "没有明确失败的镜头",
+    );
+    for (const s of j.shots.filter((s) => s.failed)) {
+      s.token = randomUUID();
+      delete s.failed;
+      delete s.remote;
+      s.stage = "待重试";
+    }
+  }
+  j.pause = false;
+  delete j.error;
+  j.state =
+    op === "prepare"
+      ? "planning"
+      : op === "preview"
+        ? "rendering"
+        : "generating";
+  running.set(id, j);
+  (async () => {
+    try {
+      await save(j);
+      if (op === "prepare") {
+        await prepare(j, h);
+        j.state = j.plan && j.shots.every((s) => s.anchor) ? "ready" : "paused";
+      } else {
+        if (op !== "preview") await animate(j, h);
+        if (j.pause) j.state = "paused";
+        else if (op !== "preview" && j.shots.some((s) => !s.clip))
+          j.state = "partial";
+        else {
+          j.state = "rendering";
+          await save(j);
+          j.output = await renderMatch(j, h);
+          j.state = "done";
+        }
+      }
+    } catch (e) {
+      j.error = e.code
+        ? "处理失败，检查素材或服务状态"
+        : String(e.message).slice(0, 140);
+      j.state = "paused";
+    } finally {
+      try {
+        await save(j);
+      } finally {
+        running.delete(id);
+      }
+    }
+  })().catch(() => console.error("高相似度任务保存失败", id));
+  return j;
+}
+
+export function tempo(rate) {
+  const filters = [];
+  while (rate > 2) {
+    filters.push("atempo=2");
+    rate /= 2;
+  }
+  while (rate < 0.5) {
+    filters.push("atempo=0.5");
+    rate *= 2;
+  }
+  return [...filters, "atempo=" + rate.toFixed(7)].join(",");
+}
+async function renderMatch(j, h) {
+  const dir = ".data/" + j.id;
+  await mkdir(dir, { recursive: true });
+  const width = j.ratio >= 1 ? Math.round(360 * j.ratio) * 2 : 720;
+  const height = j.ratio >= 1 ? 720 : Math.round(360 / j.ratio) * 2;
+  const names = [];
+  let frames = 0;
+  try {
+    for (const [i, s] of j.shots.entries()) {
+      const clip = s.clip;
+      const name = i + ".mov",
+        args = ["-v", "error", "-y"];
+      if (!clip) args.push("-loop", "1", "-framerate", "30");
+      args.push(...h.input(h.media(clip?.id || s.anchor)));
+      if (!clip?.audio)
+        args.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
+      const time = s.frames / 30;
+      const rate = clip ? clip.duration / time : 1;
+      ensure(Number.isFinite(rate) && rate > 0, "镜头时长无效");
+      const visual = `settb=AVTB,setpts=(PTS-STARTPTS)/${rate},fps=30,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${s.frames}`;
+      args.push(
+        "-map",
+        "0:v:0",
+        "-map",
+        clip?.audio ? "0:a:0" : "1:a:0",
+        "-vf",
+        visual,
+        "-af",
+        `asetpts=PTS-STARTPTS,${clip?.audio ? tempo(rate) + "," : ""}aresample=48000,apad,atrim=end_sample=${s.frames * 1600}`,
+        "-t",
+        String(time),
+        "-c:v",
+        "libx264",
+        "-threads",
+        "2",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "17",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "pcm_s16le",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        dir + "/" + name,
+      );
+      await h.run("ffmpeg", args);
+      names.push("file " + name);
+      frames += s.frames;
+    }
+    await writeFile(dir + "/list", names.join("\n") + "\n");
+    const out = dir + "/result.mp4";
+    await h.run("ffmpeg", [
+      "-v",
+      "error",
+      "-f",
+      "concat",
+      "-safe",
+      "1",
+      "-i",
+      dir + "/list",
+      "-c:v",
+      "copy",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "160k",
+      "-movflags",
+      "+faststart",
+      out,
+    ]);
+    const probe = JSON.parse(
+      await h.run("ffprobe", [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=nb_frames,duration",
+        "-of",
+        "json",
+        ...h.input(out),
+      ]),
+    );
+    ensure(
+      +probe.streams[0].nb_frames === frames &&
+        Math.abs(+probe.streams[0].duration - frames / 30) < 0.04,
+      "成片帧数与参考片不符，未发布",
+    );
+    const id = uid("mp4");
+    await rename(out, h.media(id));
+    const missing = j.shots.filter((s) => !s.clip).length;
+    const name =
+      j.name +
+      " · 高相似度" +
+      (missing ? " · " + missing + " 镜静帧预览" : "") +
+      "." +
+      "mp4";
+    return h.works.publish(
+      { id, name, frames, missing },
+      { "x-work-name": encodeURIComponent(name), "x-work-ref": j.video },
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

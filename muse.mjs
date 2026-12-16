@@ -57,7 +57,10 @@ export function mediaUrl(base, path) {
     throw Error("Muse 返回的媒体地址不在配置的媒体目录内");
   return url;
 }
-export function makePayload({ action, brief, seconds, scene, line }, image) {
+export function makePayload(
+  { action, brief, seconds, scene, line, frameMode },
+  image,
+) {
   if (
     typeof action !== "string" ||
     !action.trim() ||
@@ -71,15 +74,17 @@ export function makePayload({ action, brief, seconds, scene, line }, image) {
     throw Error("请检查分镜内容与时长");
   return {
     model: "muse-video",
-    size: "9:16",
+    size: ["16:9", "1:1"].includes(frameMode) ? frameMode : "9:16",
     duration: Math.max(5, Math.ceil(seconds)),
     image,
     prompt: [
-      scene
-        ? "严格用附图作第一帧。竖屏 9:16 写实电影单镜头，保持身份、服装、背景和物品一致，细微自然连续运动，禁止切换场景、添加字幕和文字。"
-        : "请根据附图生成竖屏 9:16 电商短剧实拍风格视频，一个连续镜头。商品外观、颜色、形状、标识与参考图保持一致，不增添文字或字幕。主要动作在前" +
-          seconds +
-          "秒内完成。",
+      scene && frameMode
+        ? "使用附图作首帧，保持人物身份、服装、机位与构图，按指定动作幅度连贯表演一个完整镜头。禁止字幕、拼图、切镜或增加人物，保留动作原声。"
+        : scene
+          ? "严格用附图作第一帧。竖屏 9:16 写实电影单镜头，保持身份、服装、背景和物品一致，细微自然连续运动，禁止切换场景、添加字幕和文字。"
+          : "请根据附图生成竖屏 9:16 电商短剧实拍风格视频，一个连续镜头。商品外观、颜色、形状、标识与参考图保持一致，不增添文字或字幕。主要动作在前" +
+            seconds +
+            "秒内完成。",
       brief,
       action,
       ...(!scene
@@ -214,7 +219,11 @@ export async function videoTask(input, helpers) {
       return { status: "failed", id: state.id, limit: state.limit };
     }
     if (!["succeeded", "completed", "success"].includes(task.status))
-      return { status: "pending", id: state.id };
+      return {
+        status: "pending",
+        id: state.id,
+        progress: Number.isFinite(task.progress) ? task.progress : undefined,
+      };
     const temp = ".data/" + randomUUID() + ".mp4";
     try {
       await download(cfg, task.result?.url || task.url, temp);
