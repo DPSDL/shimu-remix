@@ -1,3 +1,4 @@
+import { soundtrack } from "./score.mjs";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile, rename, mkdir, rm } from "node:fs/promises";
 import { replaceSheet } from "./anchors.mjs";
@@ -96,8 +97,16 @@ export async function inspect(input, h, persist = true) {
       model,
     "请选剧本模型并缩短商品资料",
   );
+  const cast = input.cast === "product" ? "product" : "original";
+  const sound = input.sound ?? (persist ? "beat" : "natural");
+  ensure(["source", "beat", "natural"].includes(sound), "声音模式无效");
   const f = h.media(video);
   const meta = await h.probe(f);
+  if (sound === "source")
+    ensure(
+      meta.streams.some((s) => s.codec_type === "audio"),
+      "原片无音轨，请选配乐",
+    );
   const duration = +meta.format.duration;
   ensure(duration >= 1 && duration <= 60, "高相似度支持 1–60 秒");
   const info = await h.run("ffmpeg", [
@@ -141,6 +150,8 @@ export async function inspect(input, h, persist = true) {
     shots,
     duration,
     state: "quote",
+    cast,
+    sound,
     name: String(input.name || "商品短片").slice(0, 60),
   };
   for (const s of shots) {
@@ -206,7 +217,21 @@ export async function prepare(
               file,
             );
           if (sourceOnly) return;
-          await replaceSheet(file, products, j.brief, edited);
+          const context = group
+            .map((s, k) => {
+              const plan = j.plan?.shots[j.shots.indexOf(s)];
+              return plan ? k + 1 + ". " + plan.source + " " + plan.action : "";
+            })
+            .join("\n");
+          await replaceSheet(
+            file,
+            products,
+            j.brief,
+            edited,
+            "2×2",
+            j.cast,
+            context,
+          );
           const w = Math.round(Math.min(512, 768 * j.ratio) / 2) * 2,
             height = Math.round(Math.min(768, 512 / j.ratio) / 2) * 2;
           for (const [k, s] of group.entries()) {
@@ -271,6 +296,7 @@ export async function prepare(
           brief: j.brief,
           segments: j.shots.map((s) => s.frames / 30),
           originalSound: true,
+          cast: j.cast,
         },
         h.frame,
         strips,
@@ -278,8 +304,8 @@ export async function prepare(
       );
       await checkpoint(j);
     };
-    const results = await Promise.allSettled([plan(), edits()]);
-    for (const r of results) if (r.status === "rejected") throw r.reason;
+    await plan();
+    if (!j.pause) await edits();
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -305,9 +331,13 @@ async function animate(j, h) {
         brief:
           "从首帧立即开始动作。保持同一主体、商品、环境及机位关系，在前" +
           (s.frames / 30).toFixed(2) +
-          "秒内完成核心动作，随后自然保持落幅。不得增添转场或换人。使用自然现场动作原声，不要人声、音乐、文字和水印。商品：" +
+          "秒内完成核心动作，随后自然保持落幅。保持首帧角色身份与发型，保留配角反应和镜面关系。使用自然现场动作原声，不要额外旁白、配乐、文字和水印。商品：" +
           j.brief,
-        action: shot.action,
+        action:
+          shot.action +
+          (shot.line && j.sound !== "source"
+            ? " 角色自然说出这句普通话：" + shot.line
+            : ""),
       };
       if (!s.remote) s.prompt = makePayload(task, "").prompt;
       await save(j);
@@ -551,6 +581,7 @@ export async function renderMatch(j, h, variant = 0, title = "") {
       "1",
       "-i",
       dir + "/list",
+      ...(await soundtrack(j, h, dir, frames)),
       "-c:v",
       "copy",
       "-c:a",
@@ -584,11 +615,16 @@ export async function renderMatch(j, h, variant = 0, title = "") {
     const missing = j.shots.filter((s) => !s.clip).length;
     const name =
       j.name +
+      (j.sound === "beat"
+        ? " · 配乐"
+        : j.sound === "source"
+          ? " · 原片音轨"
+          : "") +
       " · 高相似度" +
       (missing ? " · " + missing + " 镜静帧预览" : "") +
       ".mp4";
     return h.works.publish(
-      { id, name, frames, missing },
+      { id, name, frames, missing, sound: j.sound || "natural" },
       { "x-work-name": encodeURIComponent(name), "x-work-ref": j.video },
     );
   } finally {

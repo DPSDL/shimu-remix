@@ -1119,3 +1119,35 @@ label[for="motion"] {
     gap: 6px;
   }
 }
+#direction {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px 26px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+#direction label {
+  font-size: 14px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+#direction select {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  background: white;
+  color: #32244c;
+  font: inherit;
+  max-width: 100%;
+}
+@media (max-width: 600px) {
+  #direction label {
+    width: 100%;
+  }
+  #direction select {
+    flex: 1;
+  }
+}

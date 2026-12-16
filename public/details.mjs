@@ -61,7 +61,13 @@ export function storyboard(box, n) {
         "<div>" +
         field("原片", sample || "等待画面分析") +
         field("改编", s.action || "等待剧本生成") +
-        field("台词", s.action ? s.line || "无台词" : "待生成") +
+        field(
+          "台词",
+          s.action
+            ? s.line ||
+                (n.sound === "source" ? "沿用原片音轨，未转录" : "无新增台词")
+            : "待生成",
+        ) +
         (s.caption && s.caption !== s.line ? field("字幕", s.caption) : "") +
         (s.product ? field("商品", "图 " + s.product) : "") +
         '<div class="shotlinks"><a href="' +
@@ -115,7 +121,9 @@ export function storyboard(box, n) {
     (lines.length
       ? field("全文", lines.join("　"))
       : rows[0]?.action
-        ? "<p>本片没有口播台词，按画面动作展示。</p>"
+        ? n.sound === "source"
+          ? "<p>保留原片音轨，未转录对白或校正口型。</p>"
+          : "<p>本片没有新增口播台词，按画面动作展示。</p>"
         : "") +
     (n.warnings?.length
       ? field(

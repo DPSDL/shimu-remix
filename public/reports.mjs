@@ -52,6 +52,7 @@ export function matchNotes(j) {
     video: j.video,
     photos: j.photos,
     mode: "match",
+    sound: j.sound,
     duration: j.duration,
     summary: j.plan?.summary,
     warnings: j.plan?.warnings,

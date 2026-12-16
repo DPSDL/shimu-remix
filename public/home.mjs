@@ -307,6 +307,7 @@ function resumeBanner() {
 }
 const kinetic = () => ["auto", "slide", "palette"].includes(motion.value);
 function explain() {
+  $("#direction").hidden = motion.value !== "match";
   $("#go").lastChild.textContent =
     motion.value === "match" ? "拆解参考片" : "一键复刻";
   if (motion.value === "match") {
@@ -486,6 +487,8 @@ async function make() {
   const photos = pics.map((f) => f.id);
   if (mode === "match")
     return inspectMatch({
+      cast: $("#casting").value,
+      sound: $("#sound").value,
       video: source.id,
       photos,
       model,

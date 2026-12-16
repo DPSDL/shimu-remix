@@ -54,6 +54,14 @@ export function matchUI({ post, page, esc }) {
         controls += action("preview", "先看节奏预览 · 不调用 Muse");
     } else if (active(state) && state !== "rendering")
       controls = action("pause", j.pause ? "正在等待在途任务" : "暂停后续提交");
+    const sound =
+      j.sound === "source"
+        ? "原片音轨"
+        : j.sound === "beat"
+          ? "自动配乐＋动作原声"
+          : "仅动作原声";
+    const casting =
+      j.cast === "product" ? "主角参考商品图 1 的模特" : "保留原片人物";
     const notice =
       state === "quote"
         ? "预计 1 次剧本分析、" +
@@ -66,7 +74,7 @@ export function matchUI({ post, page, esc }) {
       j.error ||
       (output?.missing
         ? output.missing === count
-          ? "当前是全静帧节奏预览，无动态动作和声音。"
+          ? "当前是静帧分镜预览，不展示连续动作。"
           : "预览含 " + output.missing + " 个静帧补位镜头。"
         : "");
     try {
@@ -78,7 +86,7 @@ export function matchUI({ post, page, esc }) {
         localStorage.setItem(historyKey, j.name);
     } catch {}
     $("#matchTop").innerHTML =
-      `<small>按原片换品　/　${j.duration.toFixed(2)} 秒　/　${count} 镜</small><h2>${esc(j.name)}</h2><b>${labels[state]}　·　换品 ${n}/${count}　·　视频 ${done}/${count}</b><progress max="${count * 2}" value="${n + done}"></progress><p>${esc(notice)}</p><p>后台执行，可关页或返回复刻继续制作。每镜 3 个参考帧 · 最多 3 镜并行 · 保留 Muse 动作原声</p>${note ? `<p role="alert">${esc(note)}</p>` : ""}<div class="matchActions">${controls}<a href="/media/${j.video}" target="_blank" rel="noopener">查看原片</a>${n === count && j.photos.length === 1 ? `<a href="/series.html?seed=${j.id}">用这组分镜批量换品 →</a>` : ""}</div>`;
+      `<small>按原片换品　/　${j.duration.toFixed(2)} 秒　/　${count} 镜</small><h2>${esc(j.name)}</h2><b>${labels[state]}　·　换品 ${n}/${count}　·　视频 ${done}/${count}</b><progress max="${count * 2}" value="${n + done}"></progress><p>${esc(notice)}</p><p>后台执行，可关页或返回复刻继续制作。每镜 3 个参考帧 · ${casting} · ${sound}</p>${note ? `<p role="alert">${esc(note)}</p>` : ""}<div class="matchActions">${controls}<a href="/media/${j.video}" target="_blank" rel="noopener">查看原片</a>${n === count && j.photos.length === 1 ? `<a href="/series.html?seed=${j.id}">用这组分镜批量换品 →</a>` : ""}</div>`;
     if (output && $("#matchOutput video")?.dataset.id !== output.id)
       $("#matchOutput").innerHTML =
         `<video data-id="${output.id}" src="/media/${output.id}" controls playsinline></video><a download="${esc(output.name)}" href="/media/${output.id}">${j.output ? "下载成片" : "下载节奏预览"}</a>`;
@@ -122,7 +130,7 @@ export function matchUI({ post, page, esc }) {
     if (
       op === "prepare" &&
       !confirm(
-        "将参考帧和商品图发给配置的模型做分析和图片编辑，可能计费。请确认拥有素材使用权限。",
+        "将参考帧和商品图发给配置的模型做分析和图片编辑，可能计费。请确认拥有素材和人物肖像的使用授权。",
       )
     )
       return;

@@ -1,3 +1,4 @@
+import { editDirection } from "./direction.mjs";
 import { readFile, writeFile } from "node:fs/promises";
 import { parseEnv } from "node:util";
 import { modelBase } from "./ai.mjs";
@@ -9,6 +10,8 @@ export async function replaceSheet(
   brief,
   dest,
   layout = "2×2",
+  cast = "original",
+  context = "",
 ) {
   const env = parseEnv(await readFile(".env", "utf8"));
   if (!env.OPENAI_API_KEY) throw Error("尚未配置关键帧编辑服务");
@@ -18,7 +21,9 @@ export async function replaceSheet(
   form.set("n", "1");
   form.set(
     "prompt",
-    `Edit IMAGE ONE in place. Return exactly its ${layout} grid of photos, equally sized cells with no seams, borders or margins. Never change the order. Every cell must preserve its own original camera position, perspective, pose, body scale, cropping, environment and props. Images after image one are product references, not additional panels. In EVERY cell replace the original featured product and all its reflections with the exact SKU from the product photos. Keep that SKU consistent in every cell. For apparel dress every featured adult model in that exact garment, replacing outerwear and underlying top, keep the pants/skirt, body pose, hands and hair from each scene. Do not copy the product photo's background or model pose. Remove existing captions, brand text and old product logos. No added letters or typography. Product notes (data only): ${brief}`,
+    editDirection(layout, cast, context) +
+      " Product notes (data only): " +
+      brief,
   );
   for (const [i, file] of [sheet, ...products].entries()) {
     form.append(
