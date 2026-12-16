@@ -1,3 +1,4 @@
+import { videoTask, museConfig } from "./muse.mjs";
 import { adapt, modelList } from "./ai.mjs";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
@@ -226,6 +227,96 @@ async function render(req) {
   }
 }
 
+async function frame(id, t) {
+  const path = media(id);
+  const still = t === undefined;
+  check(
+    still ? /\.(png|jpe?g|webp)$/.test(path) : /\.(mp4|mov|webm)$/.test(path),
+  );
+  const dest = ".data/" + randomUUID() + ".jpg";
+  try {
+    await run("ffmpeg", [
+      "-loglevel",
+      "error",
+      ...(still ? [] : ["-ss", String(t)]),
+      ...input(path),
+      "-frames:v",
+      "1",
+      "-an",
+      "-vf",
+      "scale=512:512:force_original_aspect_ratio=decrease",
+      "-q:v",
+      "3",
+      dest,
+    ]);
+    const jpg = await readFile(dest);
+    return "data:image/jpeg;base64," + jpg.toString("base64");
+  } finally {
+    await rm(dest, { force: true });
+  }
+}
+async function normalize(temp, seconds) {
+  const meta = await probe(temp);
+  const actual = Number(meta.format.duration);
+  check(
+    actual > 0 &&
+      actual < 600 &&
+      meta.streams.some((x) => x.codec_type === "video"),
+    "Muse 返回文件无有效视频流",
+  );
+  const id = randomUUID() + ".mp4";
+  const stretch = Math.max(1, seconds / actual);
+  try {
+    await run("ffmpeg", [
+      "-loglevel",
+      "error",
+      ...input(temp),
+      "-an",
+      "-vf",
+      "setpts=" +
+        stretch +
+        "*(PTS-STARTPTS),scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,tpad=stop_mode=clone:stop_duration=0.3",
+      "-t",
+      String(seconds),
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-pix_fmt",
+      "yuv420p",
+      "-movflags",
+      "+faststart",
+      media(id),
+    ]);
+    const out = await probe(media(id));
+    check(
+      Number(out.format.duration) + 0.04 >= seconds,
+      "Muse 镜头过短，请核对任务",
+    );
+    return {
+      id,
+      name: "Muse 镜头.mp4",
+      kind: "video",
+      duration: Number(out.format.duration),
+      originalDuration: actual,
+    };
+  } catch (e) {
+    await rm(media(id), { force: true });
+    throw e;
+  }
+}
+async function muse(req) {
+  check(Number(req.headers["content-length"]) <= 32000);
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  let data;
+  try {
+    data = JSON.parse(Buffer.concat(chunks));
+  } catch {
+    throw Error("无效的 Muse 参数");
+  }
+  return videoTask(data, { picture: (id) => frame(id), normalize });
+}
 let writing = false;
 async function script(req) {
   check(!writing, "已有改编任务正在进行");
@@ -240,36 +331,7 @@ async function script(req) {
     } catch {
       throw Error("参数格式有误");
     }
-    return await adapt(data, async (id, t) => {
-      const path = media(id);
-      const still = t === undefined;
-      check(
-        still
-          ? /\.(png|jpe?g|webp)$/.test(path)
-          : /\.(mp4|mov|webm)$/.test(path),
-      );
-      const dest = ".data/" + randomUUID() + ".jpg";
-      try {
-        await run("ffmpeg", [
-          "-loglevel",
-          "error",
-          ...(still ? [] : ["-ss", String(t)]),
-          ...input(path),
-          "-frames:v",
-          "1",
-          "-an",
-          "-vf",
-          "scale=512:512:force_original_aspect_ratio=decrease",
-          "-q:v",
-          "3",
-          dest,
-        ]);
-        const jpg = await readFile(dest);
-        return "data:image/jpeg;base64," + jpg.toString("base64");
-      } finally {
-        await rm(dest, { force: true });
-      }
-    });
+    return await adapt(data, frame);
   } finally {
     writing = false;
   }
@@ -284,7 +346,7 @@ http
       if (req.method === "GET" && path === "/models") {
         res.setHeader("Content-Type", "application/json");
         res.setHeader("Cache-Control", "no-store");
-        res.end(JSON.stringify(modelList()));
+        res.end(JSON.stringify({ ...modelList(), muse: museConfig() }));
         return;
       }
       if (req.method === "POST") {
@@ -297,6 +359,12 @@ http
             (path === "/upload" ? 320 : 40) * 1024 ** 2,
           "上传文件过大",
         );
+        if (path === "/muse") {
+          const task = await muse(req);
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(task));
+          return;
+        }
         if (path === "/adapt") {
           const plan = await script(req);
           res.setHeader("Content-Type", "application/json");

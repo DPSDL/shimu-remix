@@ -831,3 +831,56 @@ dialog p,
 .analysis b {
   color: #5635bf;
 }
+#motion {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  background: #f7f5ff;
+  border: 1px solid #e1dafa;
+  border-radius: 8px;
+  color: #5635bf;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+label[for="motion"] {
+  margin: 0 8px 0 14px;
+}
+#resume:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#resume span {
+  flex: 1;
+  min-width: 140px;
+}
+#resume button,
+#pause {
+  color: var(--primary);
+  padding: 6px;
+}
+#pause {
+  margin-top: 12px;
+}
+@media (max-width: 680px) {
+  .bottom > div {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+  }
+  label[for="motion"],
+  #model {
+    margin: 0;
+  }
+  #scope {
+    grid-column: 1/-1;
+  }
+}

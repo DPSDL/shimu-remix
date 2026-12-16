@@ -1,0 +1,200 @@
+import { parseEnv } from "node:util";
+import { readFileSync } from "node:fs";
+import { readFile, writeFile, rename, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { pipeline } from "node:stream/promises";
+import { createWriteStream } from "node:fs";
+import { Transform } from "node:stream";
+
+function settings() {
+  let e = {};
+  try {
+    e = parseEnv(readFileSync(".env", "utf8"));
+  } catch (err) {
+    if (err.code !== "ENOENT") throw Error("无法读取 Muse 配置");
+  }
+  const base = e.MUSE_BASE_URL?.replace(/\/+$/, "");
+  const key = e.MUSE2API_KEY;
+  if (!base || !key) return {};
+  const u = new URL(base);
+  if (
+    u.username ||
+    u.password ||
+    u.search ||
+    u.hash ||
+    !["http:", "https:"].includes(u.protocol) ||
+    !u.pathname.endsWith("/v1")
+  )
+    throw Error("请检查 MUSE_BASE_URL");
+  const plain =
+    u.protocol === "http:" &&
+    !["127.0.0.1", "localhost", "[::1]"].includes(u.hostname);
+  return { base, key, plain, enabled: !plain || e.MUSE_ALLOW_HTTP === "true" };
+}
+export function museConfig() {
+  const { enabled, plain } = settings();
+  return { enabled: !!enabled, plain: !!plain };
+}
+export function mediaUrl(base, path) {
+  if (typeof path !== "string") throw Error("Muse 未返回视频地址");
+  const url = new URL(path, base + "/");
+  if (
+    url.origin !== new URL(base).origin ||
+    url.username ||
+    url.password ||
+    !url.pathname.startsWith(new URL(base).pathname + "/media/")
+  )
+    throw Error("Muse 返回的媒体地址不在配置的媒体目录内");
+  return url;
+}
+export function makePayload({ action, brief, seconds }, image) {
+  if (
+    typeof action !== "string" ||
+    !action.trim() ||
+    action.length > 2000 ||
+    typeof brief !== "string" ||
+    brief.length > 2000 ||
+    !Number.isFinite(seconds) ||
+    seconds < 0.25 ||
+    seconds > 360
+  )
+    throw Error("请检查分镜内容与时长");
+  return {
+    model: "muse-video",
+    size: "9:16",
+    duration: Math.max(5, Math.ceil(seconds)),
+    image,
+    prompt: [
+      "请根据附图生成竖屏 9:16 电商短剧实拍风格视频，一个连续镜头。商品外观、颜色、形状、标识与参考图保持一致，不增添文字或字幕。主要动作在前" +
+        seconds +
+        "秒内完成。",
+      brief,
+      action,
+    ].join("\n"),
+  };
+}
+async function api(cfg, suffix, body) {
+  let response;
+  try {
+    response = await fetch(cfg.base + "/videos" + suffix, {
+      method: body ? "POST" : "GET",
+      headers: {
+        Authorization: "Bearer " + cfg.key,
+        "Content-Type": "application/json",
+      },
+      body: body && JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(body ? 90000 : 20000),
+    });
+  } catch {
+    throw Error(
+      body
+        ? "创建结果未知，请先在 Muse 核对任务，勿重复提交"
+        : "暂时无法查询 Muse，可继续原任务",
+    );
+  }
+  if (!response.ok)
+    throw Error(
+      "Muse " +
+        response.status +
+        ([401, 403].includes(response.status)
+          ? "，请检查本机密钥与权限"
+          : response.status === 429
+            ? "，请检查额度或并发限制"
+            : "，请核对网关和请求参数"),
+    );
+  return response.json().catch(() => {
+    throw Error("Muse 未返回有效任务信息");
+  });
+}
+export async function download(cfg, path, dest) {
+  const response = await fetch(mediaUrl(cfg.base, path), {
+    redirect: "error",
+    signal: AbortSignal.timeout(120000),
+  });
+  if (!response.ok || !response.body)
+    throw Error("Muse 视频下载失败，请继续原任务");
+  let bytes = 0;
+  const limit = new Transform({
+    transform(chunk, enc, cb) {
+      bytes += chunk.length;
+      if (bytes > 320 * 1024 * 1024) return cb(Error("生成视频超过 320 MB"));
+      cb(null, chunk);
+    },
+  });
+  await pipeline(
+    response.body,
+    limit,
+    createWriteStream(dest, { flags: "wx" }),
+  );
+}
+const locks = new Set();
+const validTask = (t) =>
+  typeof t === "string" && /^[a-z0-9_-]{1,180}$/i.test(t);
+export async function videoTask(input, helpers) {
+  const cfg = settings();
+  if (!cfg.enabled && !(cfg.plain && input?.confirmPlain === true))
+    throw Error("Muse 未启用，请检查服务端配置");
+  const { token, op } = input;
+  if (
+    !["create", "poll"].includes(op) ||
+    typeof token !== "string" ||
+    !/^[a-f0-9-]{36}$/.test(token)
+  )
+    throw Error("任务标识无效");
+  if (locks.has(token)) return { status: "pending" };
+  locks.add(token);
+  const file = ".data/muse-" + token + ".json";
+  const persist = async (value) => {
+    await writeFile(file + ".tmp", JSON.stringify(value), { mode: 0o600 });
+    await rename(file + ".tmp", file);
+  };
+  try {
+    let state;
+    try {
+      state = JSON.parse(await readFile(file, "utf8"));
+    } catch (e) {
+      if (e.code !== "ENOENT") throw Error("任务记录无法读取");
+    }
+    if (state?.clip) return { status: "succeeded", clip: state.clip };
+    if (state?.failed) return { status: "failed", id: state.id };
+    if (!state) {
+      if (op !== "create") throw Error("未找到本机任务记录");
+      const jpg = await helpers.picture(input.image);
+      const payload = makePayload(input, jpg);
+      await persist({ pending: true });
+      const task = await api(cfg, "", payload);
+      if (!validTask(task?.id))
+        throw Error("Muse 没有返回任务 ID，请核对任务记录");
+      state = { id: task.id, seconds: input.seconds, base: cfg.base };
+      await persist(state);
+      return { status: "queued", id: task.id };
+    }
+    if (!state.id)
+      throw Error("上次创建结果未知，请在 Muse 核对后再决定是否重建");
+    if (state.base !== cfg.base) throw Error("任务所属的 Muse 网关已变更");
+    const task = await api(cfg, "/" + state.id);
+    if (
+      ["failed", "cancelled", "canceled", "expired", "error"].includes(
+        task.status,
+      )
+    ) {
+      state.failed = "Muse 任务 " + state.id + " 未成功，请在网关查看原因";
+      await persist(state);
+      return { status: "failed", id: state.id };
+    }
+    if (!["succeeded", "completed", "success"].includes(task.status))
+      return { status: "pending", id: state.id };
+    const temp = ".data/" + randomUUID() + ".mp4";
+    try {
+      await download(cfg, task.result?.url || task.url, temp);
+      state.clip = await helpers.normalize(temp, state.seconds);
+      await persist(state);
+      return { status: "succeeded", clip: state.clip, id: state.id };
+    } finally {
+      await rm(temp, { force: true });
+    }
+  } finally {
+    locks.delete(token);
+  }
+}

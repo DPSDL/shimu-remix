@@ -246,6 +246,9 @@ function progress(labels, index) {
 async function job(fn) {
   if (running) return;
   running = true;
+  paused = false;
+  $("#pause").hidden = true;
+  $("#pause").textContent = "暂停后续镜头";
   message();
   $("#refslot video")?.pause();
   $("#progress").showModal();
@@ -256,26 +259,94 @@ async function job(fn) {
   } finally {
     $("#progress").close();
     running = false;
+    resumeBanner();
   }
 }
 $("#progress").oncancel = (e) => e.preventDefault();
 const modelChoice = $("#model");
-function explain() {
-  $("#scope").textContent = modelChoice.value
-    ? "关键帧、商品缩略图与文案发送至 OpenAI，按量计费。输出无声图文样片。"
-    : "仅本机编排商品图和字幕，不调用 GPT。";
+const motion = $("#motion");
+let gateway = {},
+  paused = false;
+const pendingKey = "shimu-muse-job";
+const loadJob = () => JSON.parse(localStorage.getItem(pendingKey) || "null");
+const saveJob = (job) => localStorage.setItem(pendingKey, JSON.stringify(job));
+function resumeBanner() {
+  const x = loadJob();
+  $("#resume").hidden = !x;
+  $("#retry").hidden = !x?.failed;
+  if (x)
+    $("#resume span").textContent =
+      x.p.name +
+      " · Muse 已完成 " +
+      x.done +
+      "/" +
+      x.p.shots.length +
+      (x.remote ? " · " + x.remote : "");
 }
+function explain() {
+  const info = modelChoice.value
+    ? "关键帧、商品缩略图与文案发送至 OpenAI，按量计费。"
+    : "本机编排脚本。";
+  $("#scope").textContent =
+    info +
+    (motion.value
+      ? "每镜向 Muse 提交商品图与描述，消耗额度，输出无声 MP4。" +
+        (gateway.plain ? "当前网关为明文 HTTP。" : "")
+      : "本机合成无声图文样片。" +
+        (!gateway.enabled
+          ? gateway.plain
+            ? "选择 Muse 时需确认 HTTP 风险。"
+            : "Muse 未配置。"
+          : ""));
+}
+motion.onchange = () => {
+  localStorage.setItem("shimu-motion", motion.value);
+  explain();
+};
+$("#pause").onclick = () => {
+  paused = true;
+  $("#pause").textContent = "正在暂停，已提交的任务会继续执行";
+};
+$("#continue").onclick = () => job(() => generate(loadJob()));
+$("#retry").onclick = () => {
+  const x = loadJob();
+  if (
+    !x?.failed ||
+    !confirm(
+      "仅重建当前失败的镜头会重新消耗额度。已完成的镜头保持不变，继续吗？",
+    )
+  )
+    return;
+  x.tokens[x.done] = crypto.randomUUID();
+  x.remote = null;
+  x.failed = false;
+  saveJob(x);
+  job(() => generate(x));
+};
+$("#abandon").onclick = () => {
+  if (confirm("只清除本机进度，已提交的 Muse 任务仍会执行。确认移除？")) {
+    localStorage.removeItem(pendingKey);
+    resumeBanner();
+  }
+};
+resumeBanner();
 async function loadModels() {
   try {
-    const { models } = await (await fetch("/models")).json();
+    const { models, muse } = await (await fetch("/models")).json();
+    gateway = muse || {};
+    motion.disabled = false;
+    motion.options[1].disabled = !gateway.enabled && !gateway.plain;
+    if (
+      gateway.enabled &&
+      localStorage.getItem("shimu-motion") === "muse-video"
+    )
+      motion.value = "muse-video";
+
     for (const model of models) modelChoice.add(new Option(model, model));
     const saved = localStorage.getItem("shimu-model");
     modelChoice.value =
       saved === null ? models[0] || "" : models.includes(saved) ? saved : "";
     explain();
-    if (!models.length)
-      $("#scope").textContent =
-        "当前仅用本机模板。如需 GPT，请配置服务器 .env。";
   } catch {
     $("#scope").textContent = "无法读取模型配置，当前仅本机生成。";
   } finally {
@@ -288,8 +359,23 @@ modelChoice.onchange = () => {
   explain();
 };
 loadModels();
+function confirmTransport() {
+  if (!gateway.enabled && !gateway.plain)
+    throw Error("Muse 未配置，请先配置服务器");
+  if (
+    gateway.plain &&
+    !gateway.enabled &&
+    !confirm(
+      "当前 Muse 网关使用公网 HTTP，具有管理权限的密钥和商品素材可能被截获。建议取消并改用 HTTPS。是否接受风险，仅本次通过 HTTP 调用？",
+    )
+  )
+    throw Error("已取消，未发送 Muse 请求");
+}
 async function make() {
   const model = modelChoice.value;
+  if (motion.value && loadJob())
+    throw Error("请先继续已有的 Muse 任务，或移除进度");
+  if (motion.value) confirmTransport();
   const steps = [
     "拆解参考视频，检测镜头切点",
     model
@@ -342,6 +428,32 @@ async function make() {
     for (const branch of Object.values(p.branches))
       branch[0] = { ...p.shots[0] };
   }
+  if (motion.value) {
+    if (
+      p.shots.length > 5 &&
+      !confirm(
+        "已拆为 " +
+          p.shots.length +
+          " 个镜头，将顺序创建 " +
+          p.shots.length +
+          " 个 Muse 任务，可能消耗较多额度。继续吗？",
+      )
+    )
+      return;
+    const task = {
+      p,
+      done: 0,
+      tokens: p.shots.map(() => crypto.randomUUID()),
+      model,
+      steps,
+    };
+    p.videoModel = "muse-video";
+    p.shots.forEach(
+      (s) => (s.productIndex = pics.findIndex((pic) => pic.id === s.clip.id)),
+    );
+    saveJob(task);
+    return generate(task, true);
+  }
   const cache = new Map();
   for (const [i, s] of p.shots.entries()) {
     s.productIndex = pics.findIndex((pic) => pic.id === s.clip.id);
@@ -352,8 +464,77 @@ async function make() {
     }
     s.clip = cache.get(key);
   }
+  return finish(p, steps, model);
+}
+async function generate(task, confirmed = false) {
+  if (!confirmed) confirmTransport();
+  const { p, steps, model } = task;
+  $("#pause").hidden = false;
+  while (task.done < p.shots.length) {
+    if (paused) throw Error("已暂停，点击继续任务可恢复");
+    const n = task.done,
+      s = p.shots[n],
+      token = task.tokens[n];
+    const label = "Muse Video · 镜头 " + (n + 1) + " / " + p.shots.length;
+    progress(
+      [
+        ...steps.slice(0, 2),
+        label + (task.remote ? " · " + task.remote : " · 提交中"),
+        steps[2],
+      ],
+      2,
+    );
+    const result = await post(
+      "/muse",
+      JSON.stringify(
+        task.remote
+          ? { op: "poll", token, confirmPlain: !!gateway.plain }
+          : {
+              op: "create",
+              confirmPlain: !!gateway.plain,
+              token,
+              image: p.products[s.productIndex].id,
+              action: s.action,
+              brief: p.brief,
+              seconds: s.seconds,
+            },
+      ),
+    );
+    if (result.status === "failed") {
+      task.failed = true;
+      saveJob(task);
+      throw Error("镜头 " + (n + 1) + " 失败，可单独重试该镜头");
+    }
+    if (result.id) task.remote = result.id;
+    if (result.status === "succeeded") {
+      s.clip = result.clip;
+      s.museTask = task.remote;
+      task.done++;
+      task.remote = null;
+      saveJob(task);
+    } else {
+      saveJob(task);
+      progress(
+        [
+          ...steps.slice(0, 2),
+          label + " · " + (task.remote || "处理中"),
+          steps[2],
+        ],
+        2,
+      );
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+  $("#pause").hidden = true;
+  await finish(p, steps, model);
+  localStorage.removeItem(pendingKey);
+}
+async function finish(p, steps, model) {
+  const source = p.ref,
+    pics = p.products;
   for (const first of Object.values(p.branches))
     first[0].clip = p.shots[0].clip;
+  if (p.videoModel) steps[1] += " · 已完成 " + p.shots.length + " 个动态镜头";
   progress(steps, 2);
   const shots = view(p, "A").map((s, n) => ({
     seconds: s.seconds,
@@ -361,10 +542,10 @@ async function make() {
     overlay: overlay(s, n, false, false),
   }));
   const { id } = await post("/render", JSON.stringify(shots));
-  const name = p.name + "-复刻样片.mp4",
+  const name = p.name + (p.videoModel ? "-Muse视频.mp4" : "-复刻样片.mp4"),
     url = fileUrl(id);
   $("#result").innerHTML =
-    `<button data-page="create" class="link">← 返回换素材</button><div class="box"><video src="${url}" playsinline controls autoplay muted></video><div><small>复刻样片　·　${source.duration.toFixed(1)} 秒　·　9:16</small><h2>${esc(p.name)}</h2><p>原片检测到 ${source.cuts.length} 段，${source.cuts.length !== shots.length ? "长镜头按时长等分，" : ""}使用 ${new Set(p.shots.map((s) => s.productIndex)).size} / ${pics.length} 张商品图，编排为 ${shots.length} 个镜头。点击分镜定位。</p>${model ? `<p class="analysis"><b>${esc(model)} · 抽取 ${p.adaptation.sampled.length} 帧</b><br>${esc(p.adaptation.summary)}${p.adaptation.warnings.length ? "　镜头 " + esc(p.adaptation.warnings.join("、")) + " 的字幕含未确认卖点，已留空。" : ""}</p>` : ""}<ol>${p.shots.map((s, n) => `<li><button data-time="${s.start}"><img width="42" height="42" src="${fileUrl(pics[s.productIndex].id)}" alt="商品图 ${s.productIndex + 1}"><small>${s.start.toFixed(1)}–${s.end.toFixed(1)}s</small>${esc(s.title)}　${esc(s.line)}</button></li>`).join("")}</ol><p>${model ? "已用 GPT 改编分镜和字幕。画面为商品图编排，进入精修查看原片分析及 Muse 提示词，发布前请核对商品事实。" : "本机模板沿用剪辑节奏。可进入精修改写剧情或准备 Muse 素材。"}</p><a class="primary" download="${esc(name)}" href="${url}">下载样片 MP4</a><a class="secondary" href="/studio.html?project=${p.id}">继续精修</a><p id="warning"></p></div></div>`;
+    `<button data-page="create" class="link">← 返回换素材</button><div class="box"><video src="${url}" playsinline controls autoplay muted></video><div><small>${p.videoModel ? "Muse Video 动态样片" : "图文样片"}　·　${source.duration.toFixed(1)} 秒　·　9:16</small><h2>${esc(p.name)}</h2><p>原片检测到 ${source.cuts.length} 段，${source.cuts.length !== shots.length ? "长镜头按时长等分，" : ""}使用 ${new Set(p.shots.map((s) => s.productIndex)).size} / ${pics.length} 张商品图，编排为 ${shots.length} 个镜头。点击分镜定位。</p>${model ? `<p class="analysis"><b>${esc(model)} · 抽取 ${p.adaptation.sampled.length} 帧</b><br>${esc(p.adaptation.summary)}${p.adaptation.warnings.length ? "　镜头 " + esc(p.adaptation.warnings.join("、")) + " 的字幕含未确认卖点，已留空。" : ""}</p>` : ""}<ol>${p.shots.map((s, n) => `<li><button data-time="${s.start}"><img width="42" height="42" src="${fileUrl(pics[s.productIndex].id)}" alt="商品图 ${s.productIndex + 1}"><small>${s.start.toFixed(1)}–${s.end.toFixed(1)}s</small>${esc(s.title)}　${esc(s.line)}</button></li>`).join("")}</ol><p>${p.videoModel ? "Muse 已逐镜生成，按参考时长适配并静音合成。请核对商品外观及字幕。" : model ? "已用 GPT 改编分镜和字幕。画面为商品图编排，进入精修查看原片分析及 Muse 提示词，发布前请核对商品事实。" : "本机模板沿用剪辑节奏。可进入精修改写剧情或准备 Muse 素材。"}</p><a class="primary" download="${esc(name)}" href="${url}">下载样片 MP4</a><a class="secondary" href="/studio.html?project=${p.id}">继续精修</a><p id="warning"></p></div></div>`;
   try {
     localStorage.remix1 = JSON.stringify([p, ...get("remix1")]);
     localStorage.films = JSON.stringify(
