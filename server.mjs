@@ -150,9 +150,10 @@ async function assemble(shots, exact = false) {
         Number.isFinite(t) && t >= 0.25 && total <= 600,
         "每段至少 0.25 秒，全片最长 600 秒",
       );
+      const layers = exact && s.layers ? s.layers : [s.overlay];
       const png = dir + "/" + i + ".png";
-      check(/^data:image\/png;base64,/.test(s.overlay));
-      await writeFile(png, Buffer.from(s.overlay.split(",")[1], "base64"));
+      check(/^data:image\/png;base64,/.test(layers[0]));
+      await writeFile(png, Buffer.from(layers[0].split(",")[1], "base64"));
       const clip = s.clip ? media(s.clip) : null;
       const args = ["-hide_banner", "-loglevel", "error"];
       let audio = null,
@@ -175,9 +176,35 @@ async function assemble(shots, exact = false) {
         args.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
         audio = layer + 1;
       }
-      const filter = clip
-        ? "[0:v]scale=720:1280:force_original_aspect_ratio=decrease:out_range=tv,format=yuv420p,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,tpad=stop_mode=clone:stop_duration=0.1[bg];[bg][1:v]overlay=shortest=1[v]"
+      const baseFilter =
+        "[0:v]scale=720:1280:force_original_aspect_ratio=decrease:out_range=tv,format=yuv420p,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,tpad=stop_mode=clone:stop_duration=0.1[bg]";
+      let filter = clip
+        ? baseFilter + ";[bg][1:v]overlay=shortest=1[v]"
         : "[0:v]fps=25[v]";
+      if (exact && s.layers) {
+        check(clip && s.starts?.length === layers.length, "分段字幕缺少时间");
+        filter = baseFilter;
+        for (const [k, data] of layers.entries()) {
+          if (k) {
+            const extra = dir + "/" + i + "-" + k + ".png";
+            await writeFile(extra, Buffer.from(data.split(",")[1], "base64"));
+            args.push(...input(extra));
+          }
+          const end = s.starts[k + 1] ?? Math.round(t * 25);
+          filter +=
+            ";[" +
+            (k ? "sub" + k : "bg") +
+            "][" +
+            (k ? k + 2 : 1) +
+            ":v]overlay=enable='between(n," +
+            s.starts[k] +
+            "," +
+            (end - 1) +
+            ")'[" +
+            (k === layers.length - 1 ? "v" : "sub" + (k + 1)) +
+            "]";
+        }
+      }
       args.push(
         "-filter_complex",
         filter,

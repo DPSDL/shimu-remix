@@ -1,3 +1,4 @@
+import { summary } from "./pace.mjs";
 import { timing, presenter, stages } from "./alien.mjs";
 export const angles = [
   "误会反转",
@@ -17,10 +18,17 @@ export function beats(seconds) {
     45: [3, 7, 8, 10, 10, 7],
   }[seconds];
 }
-export function review(script, seconds, facts, ban, scene, host) {
+export function review(script, seconds, facts, ban, scene, host, pace) {
   const { cast } = presenter(host);
   const alien = scene === "alien";
   const notes = [];
+  if (alien && pace)
+    try {
+      const { count, min, max, note } = summary(script.shots, host, pace);
+      if (count < min || count > max) notes.push(note + "，可精修调整节奏");
+    } catch (e) {
+      notes.push(e.message);
+    }
   const restricted = ban
     .split(/[，,、；;\n]/)
     .map((v) => v.trim())
@@ -38,7 +46,7 @@ export function review(script, seconds, facts, ban, scene, host) {
         notes.push(prefix + "演示需摘录商品依据");
     }
     if (!s.action.trim()) notes.push(prefix + "缺少画面描述");
-    if ([...s.line.replace(/\s/g, "")].length > limit)
+    if (!pace && [...s.line.replace(/\s/g, "")].length > limit)
       notes.push(prefix + "对白偏长，建议不超过 " + limit + " 字");
     if (
       s.evidence &&
@@ -85,7 +93,15 @@ export function markdown(batch) {
       .filter((s) => s.selected)
       .map((s) => {
         let t = 0;
-        const notes = review(s, seconds, claims, ban, scene, batch.spec.host);
+        const notes = review(
+          s,
+          seconds,
+          claims,
+          ban,
+          scene,
+          batch.spec.host,
+          s.pace || batch.spec.pace,
+        );
         return [
           "## " + s.title + " · " + s.angle + " · " + s.model,
           s.idea,
@@ -114,7 +130,11 @@ export function markdown(batch) {
               "\n\n" +
               shot.action +
               "\n\n" +
-              (alien ? cast[n] : "对白") +
+              ((s.pace || batch.spec.pace) && shot.line.includes("：")
+                ? "对白"
+                : alien
+                  ? cast[n]
+                  : "对白") +
               "　" +
               (shot.line || "留白") +
               "\n\n依据　" +

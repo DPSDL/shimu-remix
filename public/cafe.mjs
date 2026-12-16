@@ -63,7 +63,13 @@ export const cafe = {
     },
   ],
 };
-export function caption(line, i, upper = i === 3, host) {
+export function caption(
+  line,
+  i,
+  upper = i === 3,
+  host,
+  speaker = presenter(host).cast[i],
+) {
   const canvas = document.createElement("canvas");
   canvas.width = 720;
   canvas.height = 1280;
@@ -89,7 +95,11 @@ export function caption(line, i, upper = i === 3, host) {
     row = "";
   g.font = 'bold 40px "PingFang SC", sans-serif';
   for (const c of line) {
-    if (g.measureText(row + c).width > 592) {
+    if (
+      [...line].length > 16 &&
+      g.measureText(row + c).width > 592 &&
+      !/^[，。！？、；：…,.!?]$/.test(c)
+    ) {
       chunks.push(row);
       row = "";
     }
@@ -108,9 +118,9 @@ export function caption(line, i, upper = i === 3, host) {
   g.textAlign = "center";
   g.fillStyle = "#fff";
   chunks.forEach((v, n) => g.fillText(v, 360, y + 23 + n * 56, 600));
-  box(66, y - 64, 112, 42, i % 2 ? gold : "#aff1dc");
+  box(66, y - 64, 112, 42, speaker !== "阿禾" ? gold : "#aff1dc");
   g.fillStyle = "#082325";
   g.font = 'bold 26px "PingFang SC", sans-serif';
-  g.fillText(presenter(host).cast[i], 122, y - 34);
+  g.fillText(speaker, 122, y - 34);
   return canvas.toDataURL();
 }

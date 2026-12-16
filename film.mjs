@@ -1,3 +1,5 @@
+import { dub } from "./dub.mjs";
+import { summary, chunks } from "./public/pace.mjs";
 import { randomUUID, createHash } from "node:crypto";
 import { readFile, writeFile, rename, rm, stat } from "node:fs/promises";
 import { timing, presenter } from "./public/alien.mjs";
@@ -7,25 +9,45 @@ import { speech } from "./ai.mjs";
 const running = new Set();
 const file = (id) => ".data/film-" + id + ".json";
 export function validateFilm(input) {
+  const pace = input.pace;
+  if (pace !== undefined && typeof pace !== "string")
+    throw Error("未知口播模式");
+  const validPNG = (v) =>
+    typeof v === "string" &&
+    v.length < 1500000 &&
+    /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(v);
+
   if (
     !Array.isArray(input.shots) ||
     input.shots.length !== 8 ||
     !input.shots.every(
       (s, i) =>
         s &&
-        s.seconds === timing[i] &&
+        (pace && input.timed
+          ? Number.isFinite(s.seconds) && s.seconds >= 1 && s.seconds <= 10
+          : s.seconds === timing[i]) &&
         typeof s.line === "string" &&
         s.line.trim() &&
-        s.line.length <= 42 &&
+        s.line.length <= (pace ? 120 : 42) &&
         typeof s.action === "string" &&
         s.action.trim() &&
         s.action.length <= 500 &&
-        /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(s.overlay) &&
-        s.overlay.length < 1500000 &&
+        (pace
+          ? Array.isArray(s.layers) && s.layers.every(validPNG)
+          : validPNG(s.overlay)) &&
         /^[a-f0-9-]{36}\.(jpg|jpeg|png|webp)$/.test(s.image),
     )
   )
     throw Error("需要 8 个完整分镜、参考图和对白，合计 30 秒");
+  if (pace) {
+    const { parts } = summary(input.shots, input.host, pace);
+    for (const [i, turns] of parts.entries())
+      if (
+        input.shots[i].layers.length !==
+        turns.flatMap((t) => chunks(t.text)).length
+      )
+        throw Error("字幕分段与对白不匹配");
+  }
   if (
     typeof input.product !== "string" ||
     !input.product.trim() ||
@@ -127,18 +149,24 @@ async function voice(s, i, tone, h, host) {
 const status = (j) => ({
   id: j.id,
   host: presenter(j.host).key,
+  pace: j.pace,
+  local: j.local,
   status: j.status,
   error: j.error,
   output: j.output,
   preview: j.preview,
   failed: j.shots.filter((s) => s.failed).length,
-  shots: j.shots.map(({ clip, voice, stage, image, line }) => ({
-    clip,
-    voice,
-    stage,
-    image,
-    line,
-  })),
+  shots: j.shots.map(
+    ({ clip, voice, stage, image, line, seconds, starts }) => ({
+      seconds,
+      starts,
+      clip,
+      voice,
+      stage,
+      image,
+      line,
+    }),
+  ),
 });
 const jobs = new Map();
 async function execute(j, h, mode) {
@@ -161,6 +189,7 @@ async function execute(j, h, mode) {
     j.status = preview ? "补齐配音" : "制作中";
     delete j.error;
     await save();
+    if (j.pace && !j.timed) await dub(j, h, save);
     async function worker() {
       while (!j.error && current < 8) {
         const i = current++,
@@ -268,7 +297,15 @@ export async function film(input, h) {
   const { id, op } = input;
   if (
     !/^[a-f0-9-]{36}$/.test(id) ||
-    !["start", "status", "resume", "preview", "retry", "recaption"].includes(op)
+    ![
+      "audition",
+      "start",
+      "status",
+      "resume",
+      "preview",
+      "retry",
+      "recaption",
+    ].includes(op)
   )
     throw Error("无效的制片请求");
   if (jobs.has(id)) return status(jobs.get(id));
@@ -302,7 +339,8 @@ export async function film(input, h) {
       throw Error("需要已有成片和八张字幕层");
     if (jobs.has(id) || running.size) throw Error("请等当前制作结束");
     j.shots.forEach((s, i) => {
-      s.overlay = input.overlays[i];
+      if (j.pace) s.layers = input.overlays[i];
+      else s.overlay = input.overlays[i];
     });
     validateFilm(j);
     running.add(id);
@@ -322,26 +360,34 @@ export async function film(input, h) {
     }
   }
   if (!j) {
-    if (op !== "start") throw Error("未找到任务");
+    if (op !== "start" && op !== "audition") throw Error("未找到任务");
+    if (op === "audition" && !input.pace) throw Error("请先选择口播模式");
+    delete input.timed;
     validateFilm(input);
     for (const s of input.shots) await stat(h.media(s.image));
     j = {
       id,
       product: input.product,
+      pace: input.pace,
+      local: op === "audition",
       host: presenter(input.host).key,
       bells: input.bells === true,
       confirmPlain: input.confirmPlain === true,
-      shots: input.shots.map(({ action, line, overlay, image, seconds }) => ({
-        action,
-        line,
-        overlay,
-        image,
-        seconds,
-        token: randomUUID(),
-        stage: "排队中",
-      })),
+      shots: input.shots.map(
+        ({ action, line, overlay, layers, image, seconds }) => ({
+          ...(input.pace ? { layers } : { overlay }),
+          action,
+          line,
+          image,
+          seconds,
+          token: randomUUID(),
+          stage: "排队中",
+        }),
+      ),
     };
   } else if (
+    op === "audition" ||
+    j.local ||
     j.output ||
     op === "status" ||
     op === "start" ||
@@ -363,9 +409,16 @@ export async function film(input, h) {
   }
   if (jobs.has(id)) return status(jobs.get(id));
   const cfg = museConfig();
-  if (op !== "preview" && !cfg.enabled && !(cfg.plain && j.confirmPlain))
+  if (
+    op !== "audition" &&
+    op !== "preview" &&
+    !cfg.enabled &&
+    !(cfg.plain && j.confirmPlain)
+  )
     throw Error("请先确认 Muse 传输设置");
   if (running.size) throw Error("已有一条成片正在制作");
-  execute(j, h, op).catch(() => console.error("制片任务保存失败"));
+  execute(j, h, j.local ? "preview" : op).catch(() =>
+    console.error("制片任务保存失败"),
+  );
   return status(j);
 }

@@ -1,3 +1,5 @@
+import { mint } from "./mint.mjs";
+import { summary, modes, defaultMode } from "./pace.mjs";
 import { prepare, restore } from "./film.mjs";
 import { cafe } from "./cafe.mjs";
 import {
@@ -73,7 +75,12 @@ function show(title, html) {
   dialog.scrollTop = 0;
 }
 function clearExample(clearName) {
-  const sample = batch?.scripts[0]?.board === "cafe" ? cafe.spec : example;
+  const sample =
+    batch?.scripts[0]?.board === "mint"
+      ? mint.spec
+      : batch?.scripts[0]?.board === "cafe"
+        ? cafe.spec
+        : example;
   if (batch?.spec.name !== sample.name) return;
   for (const f of [
     "ban",
@@ -125,6 +132,30 @@ $("#angles").innerHTML = angles
   .join("");
 $("#angles").onchange = sync;
 $(".close").onclick = () => dialog.close();
+for (const [id, [label, min, max]] of Object.entries(modes)) {
+  $("#pace").add(
+    new Option(
+      label + " · " + min + "–" + max + " 字",
+      id,
+      id === defaultMode,
+      id === defaultMode,
+    ),
+  );
+}
+function stats(s) {
+  try {
+    const { label, count, turns, rate, note } = summary(
+      s.shots,
+      batch.spec.host,
+      s.pace || batch.spec.pace,
+    );
+    return [label, count + " 字", turns + " 句", rate + " 字/秒", note].join(
+      "　·　",
+    );
+  } catch (e) {
+    return e.message;
+  }
+}
 let choice =
   new URLSearchParams(location.search).get("host") === "waiwai"
     ? "waiwai"
@@ -223,6 +254,7 @@ function load(b) {
   say("");
   if (b) {
     const s = b.spec;
+    $("#pace").value = s.pace || defaultMode;
     if (s.host === "yabao" || s.host === "waiwai") choice = s.host;
     $("#scene").value = s.auto ? "auto" : s.scene || "standard";
     $("#knowledge").value = s.knowledge || "";
@@ -257,6 +289,7 @@ function warnings(s) {
     ban,
     batch.spec.scene,
     batch.spec.host,
+    s.pace || batch.spec.pace,
   );
   if (
     batch.scripts.some(
@@ -295,7 +328,7 @@ function inspectShot(start, host, sources) {
       "–" +
       (t + timing[i]) +
       " 秒　·　" +
-      host.cast[i];
+      (batch.scripts[0].pace || batch.spec.pace ? "预估时长" : host.cast[i]);
     $(".frameView h3").textContent = shot.line;
     $(".frameView p").textContent = shot.action;
     prev.disabled = i === 0;
@@ -315,7 +348,8 @@ function draw() {
   poster.classList.toggle("pair", host.key !== "cafe");
   poster.style.setProperty("--scene", "url(" + host.image + ")");
   const strip = $("#strip");
-  strip.hidden = batch?.scripts?.[0]?.board !== "cafe";
+  strip.hidden = !batch?.scripts?.[0]?.board;
+  if (batch?.scripts?.[0]?.board === "mint") host.image = "/mint.png";
   strip.replaceChildren();
   if (!strip.hidden) {
     const sources = shotSources(host.key, true, batch.scripts[0].productFirst);
@@ -357,6 +391,7 @@ function draw() {
       : "") +
     scripts
       .map((s, i) => {
+        const pace = s.pace || spec.pace;
         let start = 0;
         const edits = s.shots
           .map((shot, n) => {
@@ -364,7 +399,14 @@ function draw() {
             start += (alien ? timing : beats(spec.seconds))[n];
             return `<div class="rowline"><small>${from}–${start} 秒${alien ? "<br>" + stages[n] : ""}</small>${[
               ["action", "画面与动作"],
-              ["line", alien ? cast[n] + " · 对白" : "对白 / 字幕"],
+              [
+                "line",
+                pace
+                  ? "分角色对白"
+                  : alien
+                    ? cast[n] + " · 对白"
+                    : "对白 / 字幕",
+              ],
               ["evidence", alien ? "依据" : "卖点依据"],
             ]
               .map(
@@ -379,12 +421,12 @@ function draw() {
             s.shots
               .map(
                 (t, k) =>
-                  `<div><small>${timing.slice(0, k).reduce((a, b) => a + b, 0)}s</small><b>${cast[k]}</b><span>${esc(t.line)}</span></div>`,
+                  `<div><small>${timing.slice(0, k).reduce((a, b) => a + b, 0)}s</small><b>${pace ? "0" + (k + 1) : cast[k]}</b><span>${esc(t.line)}</span></div>`,
               )
               .join("") +
             "</div>"
           : "";
-        return `<div class="card" data-n="${i}"><div class="cardTop"><label><input type="checkbox" data-select ${s.selected ? "checked" : ""}>${esc(s.title)}</label><b>${esc(s.angle)}</b></div><small>${esc(s.model)}</small><p>${esc(s.idea)}</p>${evidence(s.topic)}${reading}<div class="hook" ${alien ? "hidden" : ""}>前 3 秒　${esc(s.shots[0].line || s.shots[0].action)}</div><div class="check">${warnings(s)}</div><details><summary>查看并编辑 ${s.shots.length} 个分镜</summary>${edits}</details><div class="tools">${alien ? "<button data-film>预览制片设置 · 30 秒</button>" : ""}<button data-rewrite>单条精修</button>${s.previous ? "<button data-undo>恢复上一稿</button>" : ""}</div></div>`;
+        return `<div class="card" data-n="${i}"><div class="cardTop"><label><input type="checkbox" data-select ${s.selected ? "checked" : ""}>${esc(s.title)}</label><b>${esc(s.angle)}</b></div><small>${esc(s.model)}</small><p>${esc(s.idea)}</p>${evidence(s.topic)}${pace ? '<div class="paceStats">' + esc(stats(s)) + "</div>" : ""}${reading}<div class="hook" ${alien ? "hidden" : ""}>前 3 秒　${esc(s.shots[0].line || s.shots[0].action)}</div><div class="check">${warnings(s)}</div><details><summary>查看并编辑 ${s.shots.length} 个分镜</summary>${edits}</details><div class="tools">${alien ? "<button data-film>预览制片设置 · 30 秒</button>" : ""}<button data-rewrite>单条精修</button>${s.previous ? "<button data-undo>恢复上一稿</button>" : ""}</div></div>`;
       })
       .join("");
   $("#all").onclick = () => {
@@ -418,6 +460,8 @@ $("#drafts").oninput = (e) => {
     if (batch.spec.scene === "alien" && el.dataset.field === "line")
       card.querySelectorAll(".reading span")[+el.dataset.index].textContent =
         el.value;
+    if (s.pace || batch.spec.pace)
+      card.querySelector(".paceStats").textContent = stats(s);
     card.querySelector(".hook").textContent =
       "前 3 秒　" + (s.shots[0].line || s.shots[0].action);
     all(".check").forEach((x, j) => (x.innerHTML = warnings(batch.scripts[j])));
@@ -472,7 +516,9 @@ $("#form").onsubmit = (e) => {
     }
     const spec = {
       photo,
-      ...($("#scene").value === "standard" ? {} : { host: choice }),
+      ...($("#scene").value === "standard"
+        ? {}
+        : { host: choice, pace: $("#pace").value }),
       scene: $("#scene").value,
       ...($("#scene").value === "alien"
         ? {
@@ -533,9 +579,12 @@ $("#drafts").onclick = (e) => {
   const i = +card.dataset.n,
     s = batch.scripts[i];
   if (e.target.hasAttribute("data-film"))
-    return prepare(structuredClone(s), { ...batch.spec }, show, dialog).catch(
-      (e) => say(e.message),
-    );
+    return prepare(
+      structuredClone(s),
+      { ...batch.spec, pace: s.pace || batch.spec.pace },
+      show,
+      dialog,
+    ).catch((e) => say(e.message));
   if (e.target.hasAttribute("data-undo")) {
     batch.scripts[i] = { ...s.previous, selected: s.selected };
     save();
@@ -552,6 +601,7 @@ $("#drafts").onclick = (e) => {
     const spec = {
       ...batch.spec,
       model: $("#refiner").value,
+      ...(batch.spec.scene === "alien" ? { pace: $("#pace").value } : {}),
       directions: [s.angle],
       ...(s.topic
         ? {
@@ -567,8 +617,10 @@ $("#drafts").onclick = (e) => {
     work(async () => {
       const data = await post("/scripts", JSON.stringify(spec));
       batch.edited = true;
+
       batch.scripts[i] = {
         ...data.scripts[0],
+        pace: spec.pace,
         board: s.board,
         productFirst: s.productFirst,
         topic: s.topic,
@@ -645,7 +697,13 @@ try {
   models = (await (await fetch("/models")).json()).models;
   for (const m of models) $("#model").add(new Option(m, m));
   const page = new URLSearchParams(location.search).get("scene");
-  if (page === "cafe") {
+  if (page === "mint")
+    load({
+      ...structuredClone(mint),
+      id: crypto.randomUUID(),
+      date: "虚构样品 · 不含功效承诺",
+    });
+  else if (page === "cafe") {
     director();
   } else if (page === "auto") {
     load(null);

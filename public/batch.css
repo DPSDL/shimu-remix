@@ -662,3 +662,24 @@ dialog {
     font-size: 17px;
   }
 }
+.paceStats {
+  background: #e9f7f0;
+  color: #115649;
+  font-size: 13px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.reading span,
+.frameView h3 {
+  white-space: pre-line;
+}
+#listen {
+  margin: 12px auto;
+  width: 100%;
+  justify-content: center;
+  padding: 12px;
+  background: #e3f5ed;
+  color: #095645;
+  font-weight: 650;
+}
