@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>拾幕 · 批量换品</title>
+    <link rel="stylesheet" href="home.css" />
+    <link rel="stylesheet" href="factory.css" />
+    <link rel="stylesheet" href="series.css" />
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="/" class="brand" aria-label="拾幕首页"
+          ><svg width="33" height="33" viewBox="0 0 32 32">
+            <path d="M5 4h12l-6 11H0zM21 4h10L19 28H8z" fill="#6843ec" />
+            <path d="M1 19h7l-5 9H1zM26 17l5 11H20z" fill="#a78bff" /></svg
+          >拾幕</a
+        >
+        <a class="tab" href="/batch.html?scene=auto">商品写剧本</a
+        ><a class="tab" href="/">爆款复刻</a
+        ><a class="tab active" href="/factory.html">批量复刻</a>
+        <a class="studio" href="/studio.html">精修工作台</a>
+      </nav>
+    </header>
+
+    <main>
+      <div class="row">
+        <div>
+          <h1>高相似度批量换品</h1>
+          <p>保留切点和构图，输出静音分镜预览。不会提交 Muse 视频任务。</p>
+        </div>
+        <div class="buttons">
+          <a href="/factory.html" class="outline">普通批量</a
+          ><a class="cta" href="/series.html" id="new" hidden>新建批次</a>
+        </div>
+      </div>
+      <div id="alert" role="alert"></div>
+      <section id="setup">
+        <div class="grid">
+          <section class="panel">
+            <h2>01　参考视频 <small>每条 1–60 秒</small></h2>
+            <label class="dropzone"
+              >＋ 添加参考视频<input
+                multiple
+                hidden
+                type="file"
+                id="refs"
+                accept=".mp4,.mov,.webm"
+            /></label>
+            <div id="refsList"></div>
+            <select aria-label="已有参考片" id="library">
+              <option value="">从历史批次复用参考片…</option>
+            </select>
+          </section>
+          <section class="panel">
+            <h2>02　商品图 <small>每张图对应一件商品</small></h2>
+            <label class="dropzone"
+              >＋ 添加商品图<input
+                multiple
+                hidden
+                type="file"
+                id="products"
+                accept=".png,.jpg,.jpeg,.webp"
+            /></label>
+            <div id="productsList"></div>
+          </section>
+        </div>
+        <section class="panel">
+          <h2>03　组合与版本</h2>
+          <div class="fields">
+            <label>参考片分析模型<select id="model"></select></label
+            ><label
+              >每组预览<select id="count">
+                <option value="1">1 版 · 原构图</option>
+                <option value="2">2 版 · 加细节特写</option>
+                <option value="3">3 版 · 加提问开场</option>
+              </select></label
+            >
+          </div>
+          <p>
+            每条参考片与每件商品配对。同一组合的版本共用换品图，后两版调整前两秒的构图或文案。
+          </p>
+          <div class="row summaryRow">
+            <b id="total"></b
+            ><button id="createBatch" class="cta" disabled>
+              拆镜并估算用量
+            </button>
+          </div>
+          <p>这一步不调用模型。制作前请确认有权使用素材。</p>
+        </section>
+        <section class="panel">
+          <h2>最近批次</h2>
+          <div id="recent"></div>
+        </section>
+      </section>
+      <section id="queue" hidden>
+        <div class="panel">
+          <div class="row">
+            <h2 id="stats"></h2>
+            <div class="buttons" id="actions"></div>
+          </div>
+          <p id="usage"></p>
+          <progress id="meter"></progress>
+          <div id="templates"></div>
+        </div>
+        <div class="workspace">
+          <section class="panel">
+            <div class="row">
+              <h2>筛选预览</h2>
+              <select id="filter" aria-label="筛选预览">
+                <option value="">全部</option>
+                <option value="unseen">待审核</option>
+                <option value="pass">已通过</option>
+                <option value="reject">已淘汰</option>
+                <option value="failed">失败</option>
+              </select>
+            </div>
+            <div id="list"></div>
+          </section>
+          <section class="panel" id="preview"></section>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="series.mjs"></script>
+  </body>
+</html>

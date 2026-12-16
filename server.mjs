@@ -1,3 +1,4 @@
+import { series } from "./series.mjs";
 import { match } from "./match.mjs";
 import { library } from "./works.mjs";
 import { archive, inspect, master } from "./factory.mjs";
@@ -575,6 +576,22 @@ http
           });
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(task));
+          return;
+        }
+        if (path === "/series") {
+          check(Number(req.headers["content-length"]) <= 512 * 1024);
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const result = await series(JSON.parse(Buffer.concat(chunks)), {
+            media,
+            probe,
+            run,
+            input,
+            frame,
+          });
+          res.setHeader("Content-Type", "application/json");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(JSON.stringify(result));
           return;
         }
         if (path === "/match") {

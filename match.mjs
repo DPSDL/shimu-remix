@@ -71,7 +71,7 @@ async function save(j) {
   }
 }
 const writes = new Map();
-async function inspect(input, h) {
+export async function inspect(input, h, persist = true) {
   const { video, photos, brief = "", model } = input;
   ensure(
     typeof video === "string" && /\.(mp4|webm|mov)$/.test(video),
@@ -147,10 +147,14 @@ async function inspect(input, h) {
     s.token = randomUUID();
     s.stage = "待处理";
   }
-  await save(j);
+  if (persist) await save(j);
   return j;
 }
-async function prepare(j, h) {
+export async function prepare(
+  j,
+  h,
+  { sheets, sourceOnly = false, checkpoint = save } = {},
+) {
   const ff = (...args) => h.run("ffmpeg", ["-v", "error", "-y", ...args]);
   const dir = ".data/" + j.id;
   await mkdir(dir, { recursive: true });
@@ -183,23 +187,25 @@ async function prepare(j, h) {
         stages,
         2,
         async ({ group, i }) => {
-          const file = dir + "/sheet" + i + ".jpg",
+          const file = (sheets || dir) + "/sheet" + i + ".jpg",
             edited = dir + "/out" + i + ".png";
           const pick = group.map((s) => "eq(n," + s.keys[0] + ")").join("+");
-          await ff(
-            ...h.input(h.media(j.video)),
-            "-vf",
-            "fps=30,select='" +
-              pick +
-              "'," +
-              fit +
-              ",tpad=stop_mode=clone:stop=3,tile=2x2",
-            "-frames:v",
-            "1",
-            "-q:v",
-            "2",
-            file,
-          );
+          if (!sheets || sourceOnly)
+            await ff(
+              ...h.input(h.media(j.video)),
+              "-vf",
+              "fps=30,select='" +
+                pick +
+                "'," +
+                fit +
+                ",tpad=stop_mode=clone:stop=3,tile=2x2",
+              "-frames:v",
+              "1",
+              "-q:v",
+              "2",
+              file,
+            );
+          if (sourceOnly) return;
           await replaceSheet(file, products, j.brief, edited);
           const w = Math.round(Math.min(512, 768 * j.ratio) / 2) * 2,
             height = Math.round(Math.min(768, 512 / j.ratio) / 2) * 2;
@@ -218,7 +224,7 @@ async function prepare(j, h) {
             s.anchor = id;
             s.stage = "已换品";
           }
-          await save(j);
+          await checkpoint(j);
         },
         () => j.pause,
       );
@@ -259,8 +265,9 @@ async function prepare(j, h) {
         },
         h.frame,
         strips,
+        sourceOnly,
       );
-      await save(j);
+      await checkpoint(j);
     };
     const results = await Promise.allSettled([plan(), edits()]);
     for (const r of results) if (r.status === "rejected") throw r.reason;
@@ -448,7 +455,7 @@ export function tempo(rate) {
   }
   return [...filters, "atempo=" + rate.toFixed(7)].join(",");
 }
-async function renderMatch(j, h) {
+export async function renderMatch(j, h, variant = 0, title = "") {
   const dir = ".data/" + j.id;
   await mkdir(dir, { recursive: true });
   const width = j.ratio >= 1 ? Math.round(360 * j.ratio) * 2 : 720;
@@ -467,7 +474,23 @@ async function renderMatch(j, h) {
       const time = s.frames / 30;
       const rate = clip ? clip.duration / time : 1;
       ensure(Number.isFinite(rate) && rate > 0, "镜头时长无效");
-      const visual = `settb=AVTB,setpts=(PTS-STARTPTS)/${rate},fps=30,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${s.frames}`;
+      let visual = `settb=AVTB,setpts=(PTS-STARTPTS)/${rate},fps=30,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${s.frames}`;
+      if (variant && frames < 60) {
+        const file = dir + "/opening.txt";
+        await writeFile(file, Array.from(title).slice(0, 18).join(""));
+        if (variant === 1)
+          visual +=
+            ",crop=trunc(iw*0.42)*2:trunc(ih*0.42)*2,scale=" +
+            width +
+            ":" +
+            height;
+        visual +=
+          ",drawtext=fontfile=/usr/share/fonts/google-noto-cjk/NotoSansCJKsc-Bold.otf:textfile=" +
+          file +
+          ":expansion=none:fontcolor=white:fontsize=32:box=1:boxcolor=black@0.65:boxborderw=12:x=(w-tw)/2:y=h*0.8:enable='lt(n," +
+          (60 - frames) +
+          ")'";
+      }
       args.push(
         "-map",
         "0:v:0",

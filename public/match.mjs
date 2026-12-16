@@ -68,7 +68,7 @@ export function matchUI({ post, page, esc }) {
           : "预览含 " + output.missing + " 个静帧补位镜头。"
         : "");
     $("#matchTop").innerHTML =
-      `<small>高相似度复刻　/　${j.duration.toFixed(2)} 秒　/　${count} 镜</small><h2>${esc(j.name)}</h2><b>${labels[state]}　·　换品 ${n}/${count}　·　视频 ${done}/${count}</b><progress max="${count * 2}" value="${n + done}"></progress><p>${esc(notice)}</p><p>原片节奏 · 每镜 3 个参考帧 · 最多 3 镜并行 · 保留 Muse 动作原声</p>${note ? `<p role="alert">${esc(note)}</p>` : ""}<div class="matchActions">${controls}<a href="/media/${j.video}" target="_blank" rel="noopener">查看原片</a></div>`;
+      `<small>高相似度复刻　/　${j.duration.toFixed(2)} 秒　/　${count} 镜</small><h2>${esc(j.name)}</h2><b>${labels[state]}　·　换品 ${n}/${count}　·　视频 ${done}/${count}</b><progress max="${count * 2}" value="${n + done}"></progress><p>${esc(notice)}</p><p>原片节奏 · 每镜 3 个参考帧 · 最多 3 镜并行 · 保留 Muse 动作原声</p>${note ? `<p role="alert">${esc(note)}</p>` : ""}<div class="matchActions">${controls}<a href="/media/${j.video}" target="_blank" rel="noopener">查看原片</a>${n === count && j.photos.length === 1 ? `<a href="/series.html?seed=${j.id}">用这组分镜批量换品 →</a>` : ""}</div>`;
     if (output && $("#matchOutput video")?.dataset.id !== output.id)
       $("#matchOutput").innerHTML =
         `<video data-id="${output.id}" src="/media/${output.id}" controls playsinline></video><a download="${esc(output.name)}" href="/media/${output.id}">${j.output ? "下载成片" : "下载节奏预览"}</a>`;
