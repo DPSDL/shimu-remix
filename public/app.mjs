@@ -1,3 +1,4 @@
+import { editedProject, renderKinetic } from "./kinetic.mjs";
 import { icon } from "./icons.mjs";
 import {
   merge,
@@ -402,7 +403,9 @@ async function exportFilm(draft) {
     };
   });
   const { id } = await post("/render", JSON.stringify(data));
-  const title = draft ? "审片稿.mp4" : "正式版.mp4";
+  saveExport(id, draft ? "审片稿.mp4" : "正式版.mp4");
+}
+function saveExport(id, title) {
   const name = p.name + "-" + k + "-" + title;
   const films = JSON.parse(localStorage.films || "[]");
   films.unshift({
@@ -735,10 +738,27 @@ async function act(id) {
           audit()
             .map((x) => "<p>" + esc(x) + "</p>")
             .join("") +
+          (p.rhythm
+            ? "<p>卡点版保留模板和配乐，按当前镜头时间换图。常规导出不带动效。</p>" +
+              btn("kinetic", "导出卡点样片", "primary")
+            : "") +
           btn("draft", "导出审片稿", audit().length ? "primary" : "") +
           (!audit().length ? btn("final", "导出正式版", "primary") : ""),
       );
       break;
+    case "kinetic": {
+      const edit = editedProject(p, items());
+      modal("正在制作卡点样片", "<progress max=100 value=0></progress>");
+      const result = await renderKinetic(edit, {
+        post,
+        progress: (n) => {
+          const bar = dialog.querySelector("progress");
+          if (bar) bar.value = n;
+        },
+      });
+      saveExport(result.id, "卡点样片.mp4");
+      break;
+    }
     case "draft":
     case "final":
       await exportFilm(id === "draft");

@@ -1,3 +1,5 @@
+import { beat } from "./beat.mjs";
+import { analyze } from "./rhythm.mjs";
 import { film } from "./film.mjs";
 import { videoTask, museConfig } from "./muse.mjs";
 import { adapt, modelList, batchScripts, researchPhoto } from "./ai.mjs";
@@ -132,6 +134,86 @@ async function render(req) {
   let buf = [];
   for await (const part of req) buf.push(part);
   return assemble(JSON.parse(Buffer.concat(buf)));
+}
+async function kinetic(req, url) {
+  const frames = Number(url.searchParams.get("frames")),
+    bpm = Number(url.searchParams.get("bpm")),
+    phase = Number(url.searchParams.get("phase"));
+  check(
+    Number.isInteger(frames) &&
+      frames >= 25 &&
+      frames <= 1500 &&
+      Number.isInteger(bpm) &&
+      bpm >= 84 &&
+      bpm <= 156 &&
+      phase >= 0 &&
+      phase <= 0.72,
+  );
+  check(!rendering, "已有导出任务，请稍后再试");
+  rendering = true;
+  const dir = ".data/" + randomUUID();
+  try {
+    await mkdir(dir);
+    await pipeline(req, createWriteStream(dir + "/frames.mjpg"));
+    await writeFile(dir + "/music.pcm", beat(frames / 25, bpm, phase));
+    const output = dir + "/video.mp4";
+    await run("ffmpeg", [
+      "-v",
+      "error",
+      "-f",
+      "mjpeg",
+      "-framerate",
+      "25",
+      "-i",
+      dir + "/frames.mjpg",
+      "-f",
+      "s16le",
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
+      "-i",
+      dir + "/music.pcm",
+      "-t",
+      String(frames / 25),
+      "-pix_fmt",
+      "yuv420p",
+      "-c:v",
+      "libx264",
+      "-crf",
+      "17",
+      "-preset",
+      "veryfast",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "192k",
+      "-movflags",
+      "+faststart",
+      output,
+    ]);
+    const count = await run("ffprobe", [
+      "-v",
+      "error",
+      "-select_streams",
+      "v:0",
+      "-show_entries",
+      "stream=nb_frames",
+      "-of",
+      "json",
+      output,
+    ]);
+    check(
+      Number(JSON.parse(count).streams[0].nb_frames) === frames,
+      "动效帧不完整，请重新导出",
+    );
+    const id = randomUUID() + ".mp4";
+    await rename(output, media(id));
+    return { id };
+  } finally {
+    rendering = false;
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 async function assemble(shots, exact = false) {
   check(!rendering, "已有导出任务，请稍后再试");
@@ -391,9 +473,29 @@ http
         );
         check(
           Number(req.headers["content-length"]) <=
-            (path === "/upload" ? 320 : 40) * 1024 ** 2,
+            (["/upload", "/kinetic"].includes(path) ? 320 : 40) * 1024 ** 2,
           "上传文件过大",
         );
+        if (path === "/rhythm" || path === "/kinetic") {
+          res.setHeader("Content-Type", "application/json");
+          if (path === "/kinetic")
+            res.end(JSON.stringify(await kinetic(req, u)));
+          else {
+            const file = media(u.searchParams.get("video"));
+            check(/\.(mp4|webm|mov)$/.test(file));
+            res.end(
+              JSON.stringify(
+                await analyze(
+                  file,
+                  await probe(file),
+                  u.searchParams.get("mode"),
+                  input,
+                ),
+              ),
+            );
+          }
+          return;
+        }
         if (path === "/film") {
           const chunks = [];
           for await (const c of req) chunks.push(c);
