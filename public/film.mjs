@@ -1,5 +1,5 @@
 import { caption } from "./cafe.mjs";
-import { timing, presenter } from "./alien.mjs";
+import { timing, presenter, framePosition, shotSources } from "./alien.mjs";
 const stage = document.querySelector("#film");
 const last = "shimu-film-last";
 let active = false;
@@ -166,6 +166,7 @@ export async function prepare(s, spec, showDialog, dialog) {
   const host = presenter(spec.host),
     { cast } = host;
   const fixed = s.board === "cafe";
+  const sources = shotSources(host.key, fixed, s.productFirst);
   if (
     s.shots.some(
       (x) => !x.action.trim() || !x.line.trim() || x.line.length > 42,
@@ -189,18 +190,17 @@ export async function prepare(s, spec, showDialog, dialog) {
  <img class="boards" src="${host.image}" alt="栏目人物及咖啡店参考图">
  <p>${fixed ? "本片使用上方八张分镜首帧。" : "上图仅为栏目参考。前五镜复用栏目人物，后三镜使用你的商品图。可逐镜替换首帧。"} 阿禾女声，${host.name}男声。AI 可能改变外观，需验片。</p>
  <details><summary>逐镜预览台词与替换参考图</summary>${s.shots.map((x, i) => `<label>0${i + 1} · ${cast[i]}　${safe(x.line)}<input type="file" accept="image/jpeg,image/png,image/webp" data-ref="${i}"></label>`).join("")}</details>
- <p>将发送对白至 OpenAI，发送参考图与动作至 Muse。最多 8 次语音和 8 次视频生成，按量计费。${muse.plain ? "当前为公网 HTTP，密钥及素材存在被截获风险。" : ""}</p><button class="primary" id="produce">确认生成 30 秒视频</button>`,
+ <p>将发送对白至 OpenAI，发送参考图与动作至 Muse。最多 8 次语音和 8 次视频生成，按量计费。${muse.plain ? "当前为公网 HTTP，密钥及素材存在被截获风险。" : ""}</p><button class="primary" id="produce">确认付费生成 30 秒视频</button>`,
   );
   const previews = dialog.querySelector(".boards");
-  if (!fixed) {
+  if (!fixed || s.productFirst) {
     const box = document.createElement("div");
     box.className = "references";
-    for (const i of [0, 1, 0, 1, 4, 5, 6, 7]) {
+    for (const i of sources) {
       const thumb = document.createElement("span");
-      if (i < 5) {
+      if (i !== null) {
         thumb.style.backgroundImage = "url(" + host.image + ")";
-        thumb.style.backgroundPosition =
-          ((i % 4) * 100) / 3 + "% " + (i === 4 ? 100 : 0) + "%";
+        thumb.style.backgroundPosition = framePosition(i);
       } else
         thumb.style.background =
           "url(/media/" +
@@ -210,8 +210,7 @@ export async function prepare(s, spec, showDialog, dialog) {
     }
     previews.replaceWith(box);
   }
-  const button = dialog.querySelector("#produce");
-  button.scrollIntoView({ block: "nearest" });
+
   dialog.querySelector("#produce").onclick = async (e) => {
     if (active) return;
     e.currentTarget.disabled = true;
@@ -244,15 +243,8 @@ export async function prepare(s, spec, showDialog, dialog) {
                 f,
               )
             ).id
-          : fixed || i < 5
-            ? await seed(
-                im,
-                fixed
-                  ? i
-                  : (host.key === "cafe" ? [0, 1, 0, 1, 4] : [0, 1, 2, 1, 0])[
-                      i
-                    ],
-              )
+          : sources[i] !== null
+            ? await seed(im, sources[i])
             : spec.photo;
         shots.push({
           image,

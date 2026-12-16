@@ -1,6 +1,14 @@
 import { prepare, restore } from "./film.mjs";
 import { cafe } from "./cafe.mjs";
-import { presenter, hostSample, timing, stages, example } from "./alien.mjs";
+import {
+  shotSources,
+  framePosition,
+  presenter,
+  hostSample,
+  timing,
+  stages,
+  example,
+} from "./alien.mjs";
 import episode from "./episode.mjs";
 import { angles, beats, review, markdown } from "./outline.mjs";
 import trials from "./trials.mjs";
@@ -65,7 +73,8 @@ function show(title, html) {
   dialog.scrollTop = 0;
 }
 function clearExample(clearName) {
-  if (batch?.spec.name !== example.name) return;
+  const sample = batch?.scripts[0]?.board === "cafe" ? cafe.spec : example;
+  if (batch?.spec.name !== sample.name) return;
   for (const f of [
     "ban",
     "audience",
@@ -74,11 +83,11 @@ function clearExample(clearName) {
     "claims",
     ...(clearName ? ["name"] : []),
   ]) {
-    if ($("#" + f).value === example[f]) $("#" + f).value = "";
+    if ($("#" + f).value === sample[f]) $("#" + f).value = "";
   }
 }
 $("#name").oninput = () => {
-  if ($("#name").value !== example.name) clearExample(false);
+  if ($("#name").value !== batch?.spec.name) clearExample(false);
 };
 function pick(f) {
   if (busy) return;
@@ -146,6 +155,11 @@ for (const el of all("[data-host]"))
   el.onclick = () => {
     if (choice === el.dataset.host) return;
     choice = el.dataset.host;
+    const url = new URL(location.href);
+    if (url.searchParams.has("scene") && !batch?.edited) {
+      url.searchParams.set("host", choice);
+      history.replaceState(null, "", url);
+    }
     if (batch?.sample && !file && !photo && !batch.edited) {
       const next =
         batch.sample === "cafe"
@@ -258,6 +272,39 @@ function evidence(topic) {
   if (!topic || !/^https:\/\//i.test(topic.url)) return "";
   return `<aside class="citation"><small>AI 原文复核 · ${esc(topic.checked)}　仅支持科普原理</small><strong>${esc(topic.fact)}</strong><q>${esc(topic.quote)}</q><a target="_blank" rel="noreferrer" href="${esc(topic.url)}">${esc(topic.title)} ↗</a></aside>`;
 }
+function inspectShot(start, host, sources) {
+  const shots = batch.scripts[0].shots;
+  show(
+    "静态分镜预览",
+    `<div class="frameView"><div class="frameArt" role="img"></div><section>
+  <small></small><h3></h3><p></p><div class="tools"><button type="button" class="compact">上一镜</button><button type="button" class="compact">下一镜</button></div></section></div>`,
+  );
+  const art = $(".frameArt");
+  const [prev, next] = all(".frameView button");
+  art.style.backgroundImage = "url(" + host.image + ")";
+  function go(i) {
+    const t = timing.slice(0, i).reduce((a, b) => a + b, 0);
+    const shot = shots[i];
+    art.style.backgroundPosition = framePosition(sources[i]);
+    art.setAttribute("aria-label", shot.action);
+    $(".frameView small").textContent =
+      "0" +
+      (i + 1) +
+      " / 08　" +
+      t +
+      "–" +
+      (t + timing[i]) +
+      " 秒　·　" +
+      host.cast[i];
+    $(".frameView h3").textContent = shot.line;
+    $(".frameView p").textContent = shot.action;
+    prev.disabled = i === 0;
+    next.disabled = i === shots.length - 1;
+    prev.onclick = () => go(i - 1);
+    next.onclick = () => go(i + 1);
+  }
+  go(start);
+}
 function draw() {
   const alien = batch?.spec.scene === "alien";
   const host = presenter(alien ? batch.spec.host : choice),
@@ -271,14 +318,14 @@ function draw() {
   strip.hidden = batch?.scripts?.[0]?.board !== "cafe";
   strip.replaceChildren();
   if (!strip.hidden) {
+    const sources = shotSources(host.key, true, batch.scripts[0].productFirst);
     for (let i = 0; i < 8; i++) {
-      const a = document.createElement("a");
-      a.href = host.image;
-      a.target = "_blank";
-      a.rel = "noopener";
+      const a = document.createElement("button");
+      a.type = "button";
+      a.onclick = () => inspectShot(i, host, sources);
+      a.setAttribute("aria-label", "查看第" + (i + 1) + "镜 · " + cast[i]);
       a.style.backgroundImage = "url(" + host.image + ")";
-      a.style.backgroundPosition =
-        ((i % 4) * 100) / 3 + "% " + (i < 4 ? 0 : 100) + "%";
+      a.style.backgroundPosition = framePosition(sources[i]);
       a.textContent = "0" + (i + 1) + " " + cast[i];
       strip.append(a);
     }
@@ -337,7 +384,7 @@ function draw() {
               .join("") +
             "</div>"
           : "";
-        return `<div class="card" data-n="${i}"><div class="cardTop"><label><input type="checkbox" data-select ${s.selected ? "checked" : ""}>${esc(s.title)}</label><b>${esc(s.angle)}</b></div><small>${esc(s.model)}</small><p>${esc(s.idea)}</p>${evidence(s.topic)}${reading}<div class="hook" ${alien ? "hidden" : ""}>前 3 秒　${esc(s.shots[0].line || s.shots[0].action)}</div><div class="check">${warnings(s)}</div><details><summary>查看并编辑 ${s.shots.length} 个分镜</summary>${edits}</details><div class="tools">${alien ? "<button data-film>制作 30 秒配音视频</button>" : ""}<button data-rewrite>单条精修</button>${s.previous ? "<button data-undo>恢复上一稿</button>" : ""}</div></div>`;
+        return `<div class="card" data-n="${i}"><div class="cardTop"><label><input type="checkbox" data-select ${s.selected ? "checked" : ""}>${esc(s.title)}</label><b>${esc(s.angle)}</b></div><small>${esc(s.model)}</small><p>${esc(s.idea)}</p>${evidence(s.topic)}${reading}<div class="hook" ${alien ? "hidden" : ""}>前 3 秒　${esc(s.shots[0].line || s.shots[0].action)}</div><div class="check">${warnings(s)}</div><details><summary>查看并编辑 ${s.shots.length} 个分镜</summary>${edits}</details><div class="tools">${alien ? "<button data-film>预览制片设置 · 30 秒</button>" : ""}<button data-rewrite>单条精修</button>${s.previous ? "<button data-undo>恢复上一稿</button>" : ""}</div></div>`;
       })
       .join("");
   $("#all").onclick = () => {
@@ -360,13 +407,13 @@ function draw() {
 $("#drafts").oninput = (e) => {
   const card = e.target.closest(".card");
   if (!card) return;
-  batch.edited = true;
   const s = batch.scripts[+card.dataset.n],
     el = e.target;
   if (el.hasAttribute("data-select")) {
     s.selected = el.checked;
     $("#download").textContent = "导出入选稿 (" + selected().length + ")";
   } else if (el.dataset.field) {
+    batch.edited = true;
     s.shots[+el.dataset.index][el.dataset.field] = el.value;
     if (batch.spec.scene === "alien" && el.dataset.field === "line")
       card.querySelectorAll(".reading span")[+el.dataset.index].textContent =
@@ -523,6 +570,7 @@ $("#drafts").onclick = (e) => {
       batch.scripts[i] = {
         ...data.scripts[0],
         board: s.board,
+        productFirst: s.productFirst,
         topic: s.topic,
         model: data.model,
         selected: s.selected,

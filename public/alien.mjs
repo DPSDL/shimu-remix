@@ -126,9 +126,44 @@ export function hostSample(template, id) {
         "挑耳机，记得对照耳罩内圈尺寸。",
       ],
     ];
+    if (id === "waiwai") {
+      s.title = "谁把取餐铃换成了飞碟警报？";
+      s.idea =
+        "阿禾戴耳机选铃声，突来的尖声让她摘下耳机。歪歪画出波形，帮她分清音量和音调。";
+      s.productFirst = true;
+      scenes[0] = [
+        "阿禾戴着奶油白耳机试听，听到尖声，睁眼摘下耳机。",
+        "音量这么小，咋还这么尖？",
+      ];
+      scenes[4][1] = "嘘，外放会吵到客人。";
+      scenes[6][0] = "阿禾低头看向吧台，抬眼调侃歪歪。";
+      scenes[1][0] = "歪歪一只眼盯吧台，另一只眼看阿禾，摊手示意再听。";
+      scenes[3][1] = "响不响看音量。瞧，振动频率越高，调子越尖！";
+      scenes[5][1] = "用这副听，别让全店陪考。";
+      scenes[6][1] = "行，第一声给你倒飞碟！";
+      scenes[7][1] = "怕挤耳朵？先对照商品页内圈尺寸。";
+    } else {
+      scenes[1][0] = "芽宝歪头，叶尖轻颤，抬手示意阿禾再听。";
+      scenes[5][1] = "戴上这副，咱们挨个听。";
+      scenes[7][1] = "量量耳朵，再对照商品页内圈尺寸。";
+    }
     scenes.forEach(([action, line], i) =>
       Object.assign(s.shots[i], { action, line }),
     );
   }
   return sample;
+}
+
+// null means the uploaded product photo. Preview and submission must agree.
+export function shotSources(host, fixed, productFirst = false) {
+  if (fixed && productFirst && host === "waiwai")
+    return [6, 1, 2, 3, 4, 5, 0, 7];
+  if (fixed) return timing.map((_, i) => i);
+  const frames =
+    presenter(host).key === "cafe" ? [0, 1, 0, 1, 4] : [0, 1, 2, 1, 0];
+  return [...frames, null, null, null];
+}
+
+export function framePosition(i) {
+  return ((i % 4) * 100) / 3 + "% " + (i < 4 ? 0 : 100) + "%";
 }

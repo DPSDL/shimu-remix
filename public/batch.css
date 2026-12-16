@@ -602,7 +602,9 @@ dialog {
   gap: 4px;
   margin: 0 0 16px;
 }
-#strip a {
+#strip button {
+  width: 100%;
+  padding: 0;
   display: flex;
   align-items: end;
   justify-content: center;
@@ -621,5 +623,42 @@ dialog {
   }
   .hostList i {
     height: 128px;
+  }
+}
+
+.frameView {
+  display: grid;
+  grid-template-columns: minmax(0, 42%) 1fr;
+  gap: 22px;
+  align-items: center;
+  margin-top: 18px;
+}
+.frameView small {
+  color: #6941ea;
+}
+.frameView h3 {
+  font-size: 21px;
+}
+.frameView p {
+  color: #655d78;
+}
+.frameArt {
+  background-size: 400% 200%;
+  aspect-ratio: 9/16;
+  border-radius: 16px;
+}
+@media (max-width: 600px) {
+  .frameView {
+    display: block;
+  }
+  .frameArt {
+    max-height: 36vh;
+    margin: auto;
+    width: auto;
+    max-width: 100%;
+    margin-bottom: 12px;
+  }
+  .frameView h3 {
+    font-size: 17px;
   }
 }
