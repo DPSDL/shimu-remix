@@ -33,7 +33,30 @@
       <div class="layout">
         <form id="form">
           <fieldset>
-            <h2>商品资料</h2>
+            <h2>创作模板</h2>
+            <label
+              ><select aria-label="创作模板" id="scene">
+                <option value="standard">自由短剧</option>
+                <option value="alien">外星人科普带货 · 30 秒</option>
+              </select></label
+            >
+            <button type="button" id="demo">查看外星人带货样稿 ↗</button>
+            <div id="science" hidden>
+              <label
+                >科普知识<textarea
+                  id="knowledge"
+                  maxlength="500"
+                  placeholder="只写核实过的原理和适用条件"
+                ></textarea>
+              </label>
+              <label
+                >出处<input
+                  id="source"
+                  maxlength="500"
+                  placeholder="来源网址或文献名称" /></label
+              ><small>出处仅用于审稿和导出，系统不会读取链接。</small>
+            </div>
+            <h3>商品资料</h3>
             <label class="photoZone" for="file"
               ><img hidden id="picture" alt="商品预览" /><span
                 >＋ 添加商品图</span
@@ -92,6 +115,12 @@
         </form>
         <section class="board">
           <div id="status" role="status" hidden></div>
+          <div id="poster" hidden>
+            <span>外星人科普带货　/　30 秒</span>
+            <h2>地球小事调查局</h2>
+            <p>咕探讲科学，阿禾问到底。</p>
+            <button id="replace">换商品写同款 →</button>
+          </div>
           <div id="drafts"></div>
         </section>
       </div>

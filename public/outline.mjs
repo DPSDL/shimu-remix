@@ -1,3 +1,4 @@
+import { timing, cast, stages } from "./alien.mjs";
 export const angles = [
   "误会反转",
   "生活痛点",
@@ -16,7 +17,8 @@ export function beats(seconds) {
     45: [3, 7, 8, 10, 10, 7],
   }[seconds];
 }
-export function review(script, seconds, facts, ban) {
+export function review(script, seconds, facts, ban, scene) {
+  const alien = scene === "alien";
   const notes = [];
   const restricted = ban
     .split(/[，,、；;\n]/)
@@ -24,15 +26,23 @@ export function review(script, seconds, facts, ban) {
     .filter(Boolean);
   const seen = new Set();
   script.shots.forEach((s, i) => {
-    const limit = Math.min(26, beats(seconds)[i] * 5);
+    const limit = Math.min(26, (alien ? timing : beats(seconds))[i] * 5);
     const prefix = "镜头 " + (i + 1) + " · ";
     const content = [s.action, s.line, s.evidence].join(" ");
+    if (alien) {
+      if (!s.line.trim()) notes.push(prefix + "缺少" + cast[i] + "的对白");
+      if (i === 3 && s.evidence !== "科普资料")
+        notes.push(prefix + "请标注科普资料并对照出处核验");
+      if (i === 5 && (!s.evidence.trim() || !facts.includes(s.evidence)))
+        notes.push(prefix + "演示需摘录商品依据");
+    }
     if (!s.action.trim()) notes.push(prefix + "缺少画面描述");
     if ([...s.line.replace(/\s/g, "")].length > limit)
       notes.push(prefix + "对白偏长，建议不超过 " + limit + " 字");
     if (
       s.evidence &&
       !facts.includes(s.evidence) &&
+      !(alien && s.evidence === "科普资料") &&
       !["无", "外观", "商品图"].includes(s.evidence)
     )
       notes.push(prefix + "核对依据“" + s.evidence + "”");
@@ -41,7 +51,7 @@ export function review(script, seconds, facts, ban) {
     if (s.line && seen.has(s.line)) notes.push(prefix + "对白重复");
     seen.add(s.line);
     const risk = content.match(
-      /轻盈|舒适|防水|防晒|抗菌|降噪|无损|持久|续航|耐用|透气|真皮|纯棉|第一名|销量|全网|限时|免费|包邮|[0-9]+(?:\.[0-9]+)?(?:元|折|小时|克|天|%)/g,
+      /吸水|防漏|零残留|轻盈|舒适|防水|防晒|抗菌|降噪|无损|持久|续航|耐用|透气|真皮|纯棉|第一名|销量|全网|限时|免费|包邮|[0-9]+(?:\.[0-9]+)?(?:元|折|小时|克|天|%)/g,
     );
     if (risk?.some((x) => !facts.includes(x)))
       notes.push(prefix + "有待核实的卖点");
@@ -49,7 +59,9 @@ export function review(script, seconds, facts, ban) {
   return notes;
 }
 export function markdown(batch) {
-  const { name, claims, audience, seconds, ban } = batch.spec;
+  const { name, claims, audience, seconds, ban, scene, knowledge, source } =
+    batch.spec;
+  const alien = scene === "alien";
   return [
     "# " + (name || "商品") + " · 剧本选集",
     "受众 " +
@@ -58,25 +70,37 @@ export function markdown(batch) {
       (claims || "仅参考商品外观") +
       "　禁用 " +
       (ban || "无"),
+    ...(alien
+      ? [
+          "地球小事调查局 · 店主阿禾 / 外星科学家咕探",
+          "科普资料　" + knowledge,
+          "出处（需人工核对）　" + source,
+          "实拍前确认商品规格和演示效果，勿用模拟画面冒充实测。",
+        ]
+      : []),
     ...batch.scripts
       .filter((s) => s.selected)
       .map((s) => {
         let t = 0;
-        const notes = review(s, seconds, claims, ban);
+        const notes = review(s, seconds, claims, ban, scene);
         return [
           "## " + s.title + " · " + s.angle + " · " + s.model,
           s.idea,
           ...s.shots.map((shot, n) => {
             let a = t;
-            t += beats(seconds)[n];
+            t += (alien ? timing : beats(seconds))[n];
             return (
               "### " +
               a +
               "–" +
               t +
-              " 秒\n\n" +
+              " 秒" +
+              (alien ? " · " + stages[n] : "") +
+              "\n\n" +
               shot.action +
-              "\n\n对白　" +
+              "\n\n" +
+              (alien ? cast[n] : "对白") +
+              "　" +
               (shot.line || "留白") +
               "\n\n依据　" +
               (shot.evidence || "无")

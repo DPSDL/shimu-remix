@@ -321,3 +321,79 @@ dialog {
     scroll-margin-top: 8px;
   }
 }
+#demo {
+  font-size: 13px;
+  color: #6843ec;
+  margin: 12px 0;
+}
+#poster {
+  background:
+    linear-gradient(90deg, #021d1fe6, transparent 58%),
+    url(/alien.png) center 48% / cover;
+  padding: 36px 28px;
+  color: white;
+  border-radius: 20px;
+  margin-bottom: 16px;
+}
+#poster span {
+  color: #ffdb88;
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+#poster h2 {
+  margin-top: 18px;
+  font-size: 30px;
+}
+#poster p {
+  color: #e0efea;
+}
+#replace {
+  background: #ffda83;
+  color: #282010;
+  border-radius: 24px;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 10px 17px;
+  margin-top: 20px;
+}
+.reading {
+  margin: 16px 0;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.reading div {
+  display: grid;
+  grid-template-columns: 40px 50px 1fr;
+  padding: 7px 10px;
+  align-items: baseline;
+}
+.reading b {
+  font-size: 13px;
+  color: #6c5b88;
+}
+.reading div:nth-child(even) {
+  background: #f1f8f6;
+  border-radius: 8px;
+}
+.reading div:nth-child(even) b {
+  color: #0f7764;
+}
+@media (max-width: 600px) {
+  #poster {
+    padding: 18px 14px;
+    background-position: 54% center;
+  }
+  #poster h2 {
+    font-size: 19px;
+    margin-top: 8px;
+  }
+  #poster span,
+  #poster p {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+  .reading div {
+    grid-template-columns: 33px 36px 1fr;
+    padding: 6px;
+  }
+}
