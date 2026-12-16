@@ -127,7 +127,10 @@
               <i data-icon="sparkles"></i>一键复刻
             </button>
           </div>
-          <a id="lastMatch" hidden>查看最近的高相似度任务 →</a>
+          <div id="progress" role="status" hidden></div>
+          <button type="button" class="link" id="pause" hidden>
+            暂停后续镜头</button
+          ><a id="lastMatch" hidden>查看最近的高相似度任务 →</a>
           <div id="resume" hidden>
             <span></span><button type="button" id="continue">继续任务</button
             ><button type="button" id="retry" hidden>重试失败镜头</button
@@ -164,12 +167,6 @@
       </section>
       <section id="result" hidden></section>
     </main>
-    <dialog id="progress" aria-labelledby="task">
-      <h2 id="task">正在复刻</h2>
-      <ol></ol>
-      <p>素材上传及提交期间请勿关页，提交后可离开</p>
-      <button id="pause" hidden>暂停后续镜头</button>
-    </dialog>
     <script type="module" src="home.mjs"></script>
   </body>
 </html>

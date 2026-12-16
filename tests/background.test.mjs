@@ -91,3 +91,42 @@ test("模拟 Muse 中途暂停后沿用令牌，从断点继续，已生成镜�
   assert.equal((await produce(j, async () => {}, h)).id, "film");
   assert.deepEqual(calls, j.tokens);
 });
+import { genres } from "../public/genres.mjs";
+import { makePayload } from "../muse.mjs";
+import { readFile } from "node:fs/promises";
+test("创作页没有阻塞进度弹窗，提交走后台", async () => {
+  const html = await readFile("public/index.html", "utf8"),
+    js = await readFile("public/home.mjs", "utf8");
+  assert.doesNotMatch(html + js, /正在复刻|showModal\(|<dialog/);
+  assert.match(js, /await submit\(/);
+});
+test("全部影视题材传入实际视频请求，每镜独立推进剧情", async () => {
+  const prompts = new Set();
+  for (const [genre, , , setting] of genres) {
+    const j = {
+      name: genre,
+      input: {
+        genre,
+        mode: "muse-video",
+        source: { id: "a", name: "a", duration: 6, cuts: [0, 3] },
+        pics: [{ id: "b" }],
+        title: "a",
+        claims: "",
+      },
+      done: 0,
+    };
+    const h = {
+      video: async (req) => {
+        const { prompt } = makePayload(req, "test");
+        assert.ok(prompt.includes(setting));
+        assert.ok(prompt.includes(j.done ? "收尾" : "疑问"));
+        prompts.add(prompt);
+        return { status: "succeeded", clip: { id: "x" } };
+      },
+      assemble: async () => ({ id: "film" }),
+      works: { publish: (f) => f },
+    };
+    await produce(j, async () => {}, h);
+  }
+  assert.equal(prompts.size, 12);
+});

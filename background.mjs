@@ -1,3 +1,4 @@
+import { genreFor, direct } from "./public/genres.mjs";
 import { styles } from "./public/styles.mjs";
 import { createCanvas, loadImage, GlobalFonts } from "@napi-rs/canvas";
 import { randomUUID } from "node:crypto";
@@ -51,6 +52,9 @@ export async function submission(data, media) {
     throw Error("请确认镜头数量");
   if (mode && mode !== "muse-video" && source.duration > 60)
     throw Error("卡点视频最长 60 秒");
+  const genre = genreFor(data.genre);
+  if (data.genre && (!genre || mode !== "muse-video" || data.theme))
+    throw Error("影片风格无效");
   const theme = styles.find(([id]) => id === data.theme);
   if (
     data.theme &&
@@ -65,8 +69,13 @@ export async function submission(data, media) {
     model,
     mode,
     theme: theme?.[0],
+    genre: genre?.[0],
     confirmPlain: confirmPlain === true,
-    name: theme ? p.name + " · " + theme[1] : p.name,
+    name: genre
+      ? p.name + " · " + genre[1]
+      : theme
+        ? p.name + " · " + theme[1]
+        : p.name,
   };
 }
 export async function produce(j, stage, h) {
@@ -99,6 +108,7 @@ export async function produce(j, stage, h) {
           photos: pics.map((f) => f.id),
           brief: p.brief,
           originalSound: muse,
+          genre: j.input.genre,
           segments: p.shots.map((s) => s.seconds),
         },
         h.frame,
@@ -138,7 +148,7 @@ export async function produce(j, stage, h) {
       token: j.tokens[j.done],
       confirmPlain,
       image: pics[s.productIndex].id,
-      action: s.action,
+      action: direct(j.input.genre, j.done, j.total, s.action),
       line: s.line,
       brief: p.brief,
       seconds: s.seconds,

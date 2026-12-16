@@ -542,13 +542,11 @@ h2 {
   margin-top: 16px;
   font-size: 14px;
 }
-dialog {
-  width: min(410px, 90vw);
-  padding: 30px;
-}
-dialog::backdrop {
-  background: #19122e60;
-  backdrop-filter: blur(8px);
+#progress {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
 }
 ol {
   padding: 0;

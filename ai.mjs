@@ -1,3 +1,4 @@
+import { genreFor } from "./public/genres.mjs";
 import { writingGuide, modes, summary } from "./public/pace.mjs";
 import { candidates, verified } from "./research.mjs";
 import { hostBrief, presenter, timing } from "./public/alien.mjs";
@@ -190,6 +191,11 @@ export async function adapt(data, extract, keyframes, sourceOnly = false) {
     },
     max_output_tokens: Math.min(24000, 1800 + segments.length * 260),
   };
+  const genre = genreFor(data.genre);
+  if (genre)
+    body.instructions +=
+      "整片按以下题材改编，保留原片镜头节奏，重写每段动作、场景与对白。首镜制造悬念，中段推进线索，末镜让商品成为反转的关键。保持人物服装一致，禁止虚构商品功效。" +
+      genre[3];
   if (data.originalSound)
     body.instructions +=
       "每段 line 是给视频原声使用的普通话口播，按每秒3至4字，每段最多16字。首句设问，后续用具体观察接上，保持连贯自然，不添加角色标签。";

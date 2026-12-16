@@ -1,52 +1,10 @@
-import { styles } from "./styles.mjs";
-import { renderKinetic } from "./kinetic.mjs";
+import { genres as styles } from "./genres.mjs";
+import { remix } from "./remix.mjs";
 import { submit } from "./tasks.mjs";
 const $ = (id) => document.getElementById(id);
 const selected = new Set(styles.slice(0, 3).map((s) => s[0]));
 const files = { refs: [], products: [] };
-let version = 0;
-const mode = (id) => (id === "palette" ? "palette" : "slide");
-async function previews(file) {
-  const revision = ++version;
-  const pic = new Image();
-  pic.src = file ? URL.createObjectURL(file) : "/samples.png";
-  try {
-    await pic.decode();
-    const base = document.createElement("canvas");
-    const side = pic.width / 3;
-    base.width = 480;
-    base.height = file
-      ? Math.max(1, Math.min(1600, Math.round((480 * pic.height) / pic.width)))
-      : 480;
-    const ctx = base.getContext("2d");
-    if (file) ctx.drawImage(pic, 0, 0, base.width, base.height);
-    else ctx.drawImage(pic, 2, side + 2, side - 4, side - 4, 0, 0, 480, 480);
-    for (const [id] of styles) {
-      if (revision !== version) return;
-      const frame = await renderKinetic(
-        {
-          rhythm: { bpm: 120, phase: 0, style: mode(id), theme: id },
-          shots: [
-            {
-              start: 0,
-              end: 3,
-              seconds: 3,
-              productIndex: 0,
-              caption: "今日精选",
-              line: "",
-            },
-          ],
-          ref: { duration: 3 },
-          products: [{}],
-        },
-        { preview: true, load: async () => base },
-      );
-      $(id).getContext("2d").drawImage(frame, 0, 280, 720, 720, 0, 0, 300, 300);
-    }
-  } finally {
-    if (file) URL.revokeObjectURL(pic.src);
-  }
-}
+let gateway;
 function update() {
   const n = files.refs.length * files.products.length * selected.size;
   $("hint").textContent = n
@@ -56,19 +14,23 @@ function update() {
       " 件商品 × " +
       selected.size +
       " 种风格" +
-      ($("model").value ? " · 模型按量计费" : " · 模板合成")
-    : "已选 " + selected.size + " 种风格 · 自动卡点配乐";
+      " · Muse 原声，按量计费"
+    : "已选 " + selected.size + " 种风格 · Muse 动态视频与原声";
   $("go").textContent = n ? "一键生成 " + n + " 条" : "开始批量复刻";
   $("all").textContent = selected.size === styles.length ? "恢复推荐" : "全选";
   for (const btn of $("styles").children)
     btn.setAttribute("aria-pressed", selected.has(btn.dataset.style));
 }
-for (const [id, label] of styles) {
+for (const [id, label, hook] of styles) {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.dataset.style = id;
   btn.innerHTML =
-    '<canvas width="300" height="300" id="' + id + '"></canvas>' + label;
+    '<span class="scene"><b>' +
+    label +
+    "</b><small>" +
+    hook +
+    "</small></span>";
   btn.onclick = () => {
     if (selected.has(id)) selected.delete(id);
     else selected.add(id);
@@ -112,10 +74,6 @@ for (const kind of Object.keys(files)) {
     thumb.replaceChildren(el);
     caption.textContent =
       (video ? "参考视频" : "商品图") + " × " + items.length + " · 更换";
-    if (!video)
-      previews(items[0]).catch(() => {
-        $("error").textContent = "商品图预览失败，请检查图片";
-      });
     update();
   }
   field.onchange = () => {
@@ -141,9 +99,9 @@ async function upload(f, ref) {
     { method: "POST", headers: { "x-shimu": "1" }, body: f },
   );
   if (!r.ok) throw Error(await r.text());
-  const { id, duration } = await r.json();
+  const { id, duration, cuts } = await r.json();
   if (ref && duration > 60) throw Error("参考视频最长 60 秒");
-  return { id, name: f.name };
+  return { id, duration, cuts, name: f.name };
 }
 $("simple").onsubmit = async (e) => {
   e.preventDefault();
@@ -154,13 +112,8 @@ $("simple").onsubmit = async (e) => {
     return ($("error").textContent = n
       ? "每批最多 36 条，请减少素材或风格。"
       : "请上传参考视频、商品图，并至少保留一种风格。");
-  if (
-    model &&
-    !confirm(
-      "将进行 " + n + " 次剧本改编，会发送参考帧和商品图并按量计费，继续吗？",
-    )
-  )
-    return;
+  if (!gateway?.enabled && !gateway?.plain)
+    return ($("error").textContent = "当前未配置 Muse，请检查视频服务。");
   $("simple").inert = true;
   $("notice").hidden = true;
   try {
@@ -172,6 +125,27 @@ $("simple").onsubmit = async (e) => {
         return result;
       }),
     );
+    const counts = refs.map(
+      (ref) => remix(ref, [products[0]], "", "").shots.length,
+    );
+    const shots =
+      counts.reduce((a, b) => a + b, 0) * products.length * selected.size;
+    if (
+      !confirm(
+        "共 " +
+          n +
+          " 条视频，将提交 " +
+          shots +
+          " 个 Muse 镜头" +
+          (model ? "、" + n + " 次剧本改编" : "") +
+          "，按量计费。" +
+          (gateway.plain
+            ? "当前网关使用明文 HTTP，密钥与素材可能被截获。"
+            : "") +
+          "确认提交？",
+      )
+    )
+      return;
     $("go").textContent = "提交中，请勿关页…";
     const jobs = [];
     for (const [r, ref] of refs.entries())
@@ -180,8 +154,10 @@ $("simple").onsubmit = async (e) => {
           const title = $("title").value.trim();
           jobs.push(
             submit({
-              mode: mode(theme),
-              theme,
+              mode: "muse-video",
+              genre: theme,
+              confirmed: counts[r],
+              confirmPlain: !!gateway.plain,
               video: ref.id,
               filename: "参考" + (r + 1) + "-商品" + (i + 1),
               photos: [pic.id],
@@ -212,7 +188,15 @@ $("simple").onsubmit = async (e) => {
 $("model").onchange = update;
 fetch("/models")
   .then((r) => r.json())
-  .then(({ models }) => models.forEach((m) => $("model").add(new Option(m, m))))
-  .catch(() => {});
+  .then(({ models, muse }) => {
+    gateway = muse;
+    models.forEach((m) => $("model").add(new Option(m, m)));
+    $("model").value = models.includes("gpt-6.3-astra")
+      ? "gpt-6.3-astra"
+      : models[0] || "";
+    update();
+  })
+  .catch(() => {
+    $("error").textContent = "读取模型配置失败，请刷新。";
+  });
 update();
-previews().catch(() => {});

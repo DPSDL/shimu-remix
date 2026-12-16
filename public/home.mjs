@@ -3,7 +3,6 @@ import { matchUI } from "./match.mjs";
 import { labelShots, renderKinetic, templateName } from "./kinetic.mjs";
 import { icon } from "./icons.mjs";
 import { remix } from "./remix.mjs";
-import { overlay } from "./art.mjs";
 import { view } from "./model.mjs";
 const $ = (s) => document.querySelector(s);
 const esc = (s) =>
@@ -254,12 +253,8 @@ async function example(i) {
   $("#maker").scrollIntoView({ block: "center", behavior: "smooth" });
 }
 function progress(labels, index) {
-  $("#progress ol").innerHTML = labels
-    .map(
-      (label, n) =>
-        `<li class="${n === index ? "current" : ""}">${n < index ? "✓" : n + 1}　${esc(label)}</li>`,
-    )
-    .join("");
+  $("#progress").textContent = labels[index];
+  $("#progress").hidden = false;
 }
 async function job(fn) {
   if (running) return;
@@ -269,18 +264,19 @@ async function job(fn) {
   $("#pause").textContent = "暂停后续镜头";
   message();
   $("#refslot video")?.pause();
-  $("#progress").showModal();
+  $("#go").disabled = true;
   try {
     await fn();
   } catch (e) {
     message(e.message || "处理出错，请更换文件重试");
   } finally {
-    $("#progress").close();
+    $("#progress").hidden = true;
+    $("#go").disabled = false;
     running = false;
     resumeBanner();
   }
 }
-$("#progress").oncancel = (e) => e.preventDefault();
+
 const modelChoice = $("#model");
 const motion = $("#motion");
 let gateway = {},
@@ -462,19 +458,20 @@ async function make() {
   const model = modelChoice.value;
   if (motion.value === "match" && !model)
     throw Error("高相似度复刻需要选择剧本模型");
-  const muse = motion.value === "muse-video";
+  const mode = motion.value;
+  const title = $("#product").value.trim(),
+    claims = $("#claims").value.trim();
+  const muse = mode === "muse-video";
   if (muse) confirmTransport();
-  const steps = ["上传素材并识别切点", "提交后台任务"];
+  const steps = ["素材上传中，提交后即可关页", "提交后台任务"];
   progress(steps, 0);
   const [source, ...pics] = await Promise.all([
     upload(ref, true),
     ...goods.map((f) => upload(f)),
   ]);
   progress(steps, 1);
-  const title = $("#product").value.trim(),
-    claims = $("#claims").value.trim(),
-    photos = pics.map((f) => f.id);
-  if (motion.value === "match")
+  const photos = pics.map((f) => f.id);
+  if (mode === "match")
     return inspectMatch({
       video: source.id,
       photos,
@@ -496,7 +493,7 @@ async function make() {
     title,
     claims,
     model,
-    mode: motion.value,
+    mode,
     confirmed: count,
     confirmPlain: !!gateway.plain,
   });
@@ -509,7 +506,7 @@ async function make() {
   $("#claims").value = "";
   preview();
   refreshJobs();
-  window.scrollTo(0, 0);
+  if (!$("#create").hidden) window.scrollTo(0, 0);
 }
 async function generate(task, confirmed = false) {
   if (!confirmed) confirmTransport();
@@ -576,6 +573,7 @@ async function generate(task, confirmed = false) {
   localStorage.removeItem(pendingKey);
 }
 async function finish(p, steps, model) {
+  const { overlay } = await import("./art.mjs");
   const source = p.ref,
     pics = p.products;
   for (const first of Object.values(p.branches))
@@ -660,7 +658,7 @@ $("#maker").onsubmit = (e) => {
 };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
-  if (!b || running) return;
+  if (!b || (running && !b.dataset.page)) return;
   const d = b.dataset;
   if (d.page) page(d.page);
   if (d.for) $("#" + d.for).click();

@@ -43,7 +43,7 @@ export function monitor(esc, refreshFilms) {
         : stopped.length
           ? "有 " + stopped.length + " 条任务需要处理"
           : "";
-      $("#activity").hidden = !label && !jobs.length;
+      $("#activity").hidden = !label;
       $("#activity span").textContent = label || "制作完成，成片已可查看";
       $("#tasks").innerHTML = [
         ...busy,
