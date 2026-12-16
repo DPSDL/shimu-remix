@@ -66,15 +66,16 @@ export function markdown(batch) {
     "# " + (name || "商品") + " · 剧本选集",
     "受众 " +
       (audience || "未指定") +
-      "　已确认事实 " +
+      (batch.spec.auto ? "　图片识别（待核对） " : "　已确认事实 ") +
       (claims || "仅参考商品外观") +
       "　禁用 " +
       (ban || "无"),
     ...(alien
       ? [
           "地球小事调查局 · 店主阿禾 / 外星科学家咕探",
-          "科普资料　" + knowledge,
-          "出处（需人工核对）　" + source,
+          ...(batch.spec.auto
+            ? []
+            : ["科普资料　" + knowledge, "出处（需人工核对）　" + source]),
           "实拍前确认商品规格和演示效果，勿用模拟画面冒充实测。",
         ]
       : []),
@@ -86,6 +87,18 @@ export function markdown(batch) {
         return [
           "## " + s.title + " · " + s.angle + " · " + s.model,
           s.idea,
+          ...(s.topic
+            ? [
+                "科普知识　" + s.topic.fact,
+                "AI 复核摘录（仅支持知识点）　" + s.topic.quote,
+                "来源　" +
+                  s.topic.title +
+                  "　" +
+                  s.topic.url +
+                  "　" +
+                  s.topic.checked,
+              ]
+            : []),
           ...s.shots.map((shot, n) => {
             let a = t;
             t += (alien ? timing : beats(seconds))[n];

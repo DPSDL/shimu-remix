@@ -36,11 +36,16 @@
             <h2>创作模板</h2>
             <label
               ><select aria-label="创作模板" id="scene">
-                <option value="standard">自由短剧</option>
+                <option value="auto">一图科普 · 自动查证</option>
+                <option selected value="standard">自由短剧</option>
                 <option value="alien">外星人科普带货 · 30 秒</option>
               </select></label
             >
             <button type="button" id="demo">查看外星人带货样稿 ↗</button>
+            <div id="autoInfo" hidden>
+              选图或拖入后自动开始，按量计费。将商品缩略图发给
+              OpenAI，联网检索、逐页复核，最多写 3 条外星人短剧。
+            </div>
             <div id="science" hidden>
               <label
                 >科普知识<textarea
@@ -60,7 +65,7 @@
             <label class="photoZone" for="file"
               ><img hidden id="picture" alt="商品预览" /><span
                 >＋ 添加商品图</span
-              ><small>拖入一张图片，或只填写商品名称</small></label
+              ><small>拖入或点击上传 · JPG / PNG / WebP</small></label
             >
             <input
               id="file"
@@ -69,31 +74,33 @@
               hidden
             />
             <button type="button" hidden id="remove">移除图片</button>
-            <label
-              >商品名称<input
-                id="name"
-                placeholder="例如 深棕色通勤包"
-                maxlength="60"
-            /></label>
-            <label
-              >已确认卖点<textarea
-                id="claims"
-                placeholder="一行一条。未填写时仅依据可见外观。"
-                maxlength="400"
-              ></textarea>
-            </label>
-            <label
-              >目标受众<input
-                id="audience"
-                placeholder="例如 坐地铁的上班族"
-                maxlength="100"
-            /></label>
-            <label
-              >禁用表达<input
-                id="ban"
-                placeholder="例如 防水、秒取、轻盈"
-                maxlength="180"
-            /></label>
+            <div id="manual">
+              <label
+                >商品名称<input
+                  id="name"
+                  placeholder="例如 深棕色通勤包"
+                  maxlength="60"
+              /></label>
+              <label
+                >已确认卖点<textarea
+                  id="claims"
+                  placeholder="一行一条。未填写时仅依据可见外观。"
+                  maxlength="400"
+                ></textarea>
+              </label>
+              <label
+                >目标受众<input
+                  id="audience"
+                  placeholder="例如 坐地铁的上班族"
+                  maxlength="100"
+              /></label>
+              <label
+                >禁用表达<input
+                  id="ban"
+                  placeholder="例如 防水、秒取、轻盈"
+                  maxlength="180"
+              /></label>
+            </div>
             <div class="config">
               <label
                 >单条时长<select id="seconds">
@@ -104,10 +111,16 @@
                 </select></label
               ><label>初稿模型<select id="model"></select></label>
             </div>
-            <h3>创作方向 <small>每个方向一条</small></h3>
-            <div id="angles"></div>
+            <div id="directionBox">
+              <h3>创作方向 <small>每个方向一条</small></h3>
+              <div id="angles"></div>
+            </div>
+            <small id="cost" hidden
+              >识图与查证使用 GPT-6.3 Astra，最多 5
+              次来源复核。按模型和联网搜索用量计费。无法核实的选题自动跳过。</small
+            >
             <button class="primary" id="write" disabled>批量写剧本</button>
-            <small
+            <small id="manualCost"
               >调用 OpenAI，按量计费。仅发送商品缩略图、资料和写作要求，不调用
               Muse。</small
             >

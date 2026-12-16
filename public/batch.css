@@ -397,3 +397,34 @@ dialog {
     padding: 6px;
   }
 }
+#autoInfo,
+.citation {
+  padding: 14px 16px;
+  background: #f0f7f5;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #244e47;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.citation strong,
+.citation q,
+.citation a {
+  display: block;
+  margin-top: 5px;
+}
+.citation q {
+  color: #536663;
+}
+.citation a {
+  color: #19665b;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#cost {
+  margin-top: 14px;
+}
+[hidden] {
+  display: none !important;
+}

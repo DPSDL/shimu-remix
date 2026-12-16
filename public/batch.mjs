@@ -14,6 +14,7 @@ const dialog = $("dialog"),
   key = "shimu-batches-v1";
 const fields = ["name", "claims", "ban", "audience"];
 const saved = () => JSON.parse(localStorage.getItem(key) || "[]");
+let researchCache = null;
 let batch = null,
   photo = null,
   file = null,
@@ -25,11 +26,19 @@ const say = (msg) => {
   $("#status").hidden = !msg;
   $("#status").textContent = msg;
 };
+const automatic = () => $("#scene").value === "auto";
 function sync() {
   $("#write").textContent = busy
     ? "正在写作…"
-    : "生成 " + chosen().length + " 条剧本";
-  $("#write").disabled = busy || !models.length || !chosen().length;
+    : automatic()
+      ? photo
+        ? researchCache
+          ? "沿用已查资料再写一批"
+          : "识图查证并生成剧本"
+        : "选图并自动写稿"
+      : "生成 " + chosen().length + " 条剧本";
+  $("#write").disabled =
+    busy || !models.length || (!automatic() && !chosen().length);
   $("fieldset").disabled = busy;
   $("#drafts").inert = busy;
   for (const id of ["new", "history", "example", "replace"])
@@ -80,10 +89,12 @@ function pick(f) {
     return say("请选择 20 MB 以内的 JPG、PNG 或 WebP 商品图");
   if (file) URL.revokeObjectURL($("#picture").src);
   if (f) clearExample(true);
+  researchCache = null;
   file = f;
   photo = null;
   $("#picture").hidden = $("#remove").hidden = !f;
   if (f) $("#picture").src = URL.createObjectURL(f);
+  if (f && automatic() && models.length) $("#form").requestSubmit();
 }
 $("#file").onchange = (e) => {
   pick(e.target.files[0]);
@@ -104,17 +115,24 @@ $("#angles").innerHTML = angles
 $("#angles").onchange = sync;
 $(".close").onclick = () => dialog.close();
 function setScene() {
+  const auto = automatic();
+  $(".photoZone span").textContent = auto ? "＋ 选图自动写稿" : "＋ 添加商品图";
+  $("#autoInfo").hidden = $("#cost").hidden = !auto;
+  $("#manual").hidden =
+    $("#directionBox").hidden =
+    $("#manualCost").hidden =
+      auto;
   const alien = $("#scene").value === "alien";
   $("#science").hidden = !alien;
   $("#knowledge").required =
     $("#source").required =
     $("#claims").required =
       alien;
-  $("#seconds").disabled = alien;
+  $("#seconds").disabled = alien || auto;
 
   const option = all("#angles input").at(-1);
-  option.disabled = alien;
-  if (alien) {
+  option.disabled = alien || auto;
+  if (alien || auto) {
     $("#seconds").value = 30;
     option.checked = false;
   }
@@ -122,7 +140,8 @@ function setScene() {
 }
 $("#scene").onchange = () => {
   setScene();
-  if ($("#scene").value === "alien" && models.includes(example.model))
+  if (!batch) draw();
+  if ($("#scene").value !== "standard" && models.includes(example.model))
     $("#model").value = example.model;
 };
 function demo() {
@@ -137,9 +156,9 @@ function demo() {
 $("#demo").onclick = demo;
 $("#replace").onclick = () => {
   load(null);
-  $("#scene").value = "alien";
+  $("#scene").value = "auto";
   $("#scene").onchange();
-  $("#name").focus();
+  $(".photoZone").scrollIntoView({ block: "center" });
 };
 function load(b) {
   batch = b;
@@ -147,7 +166,7 @@ function load(b) {
   say("");
   if (b) {
     const s = b.spec;
-    $("#scene").value = s.scene || "standard";
+    $("#scene").value = s.auto ? "auto" : s.scene || "standard";
     $("#knowledge").value = s.knowledge || "";
     $("#source").value = s.source || "";
     for (const f of fields) $("#" + f).value = s[f];
@@ -184,9 +203,20 @@ function warnings(s) {
     ? '<div class="warnings">' + notes.map(esc).join("<br>") + "</div>"
     : "";
 }
+function evidence(topic) {
+  if (!topic || !/^https:\/\//i.test(topic.url)) return "";
+  return `<aside class="citation"><small>AI 原文复核 · ${esc(topic.checked)}　仅支持科普原理</small><strong>${esc(topic.fact)}</strong><q>${esc(topic.quote)}</q><a target="_blank" rel="noreferrer" href="${esc(topic.url)}">${esc(topic.title)} ↗</a></aside>`;
+}
 function draw() {
   const alien = batch?.spec.scene === "alien";
-  $("#poster").hidden = !alien;
+  $("#poster").hidden = !alien && !(!batch && automatic());
+  $("#replace").hidden = !batch;
+  if (!batch && automatic()) {
+    $("#drafts").innerHTML =
+      '<div class="welcome"><small>单品图 → 科普选题 → 双人短剧</small><h2>同一件商品，讲三个不同的故事</h2><p>比如一副耳机，可以讲人耳如何辨别方向、声音怎样传播，或为什么有高低音。每条都附原文与出处，实际条数以查证结果为准。</p><button id="showSample" class="compact">先看杯垫样稿 →</button></div>';
+    $("#showSample").onclick = demo;
+    return;
+  }
   if (!batch) {
     $("#drafts").innerHTML =
       `<div class="welcome"><div class="stills">${[0, 1, 2, 3].map((i) => '<span style="background-position:' + (i * 100) / 3 + '% 50%"></span>').join("")}</div><small>同题试写　/　通勤包　·　20 秒</small><h2>一串钥匙，四种写法</h2><p>同样是“内侧有独立钥匙袋”，可以让一对情侣误以为要分手，也可以让赶地铁的上班族差点把包倒进豆浆里。</p><button class="compact" id="trial">对比 12 份试写稿 →</button></div>`;
@@ -196,6 +226,9 @@ function draw() {
   const { spec, scripts } = batch;
   $("#drafts").innerHTML =
     `<div class="bar"><div><h2>${esc(spec.name || "商品图")} · ${spec.seconds} 秒</h2><small>共 ${scripts.length} 条 · 本机草稿　${esc(batch.date)}</small></div><div class="tools"><button id="all">全选 / 取消</button><button id="download">导出入选稿 (${selected().length})</button></div></div>` +
+    (spec.auto
+      ? `<aside class="citation">识图结果 · 待核对　${esc(spec.claims)}<br><small>${scripts.length < 3 ? "部分选题未通过复核，仅保留有出处的稿件。" : ""}发布前请对照原文、实物和最终对白。</small></aside>`
+      : "") +
     scripts
       .map((s, i) => {
         let start = 0;
@@ -225,7 +258,7 @@ function draw() {
               .join("") +
             "</div>"
           : "";
-        return `<div class="card" data-n="${i}"><div class="cardTop"><label><input type="checkbox" data-select ${s.selected ? "checked" : ""}>${esc(s.title)}</label><b>${esc(s.angle)}</b></div><small>${esc(s.model)}</small><p>${esc(s.idea)}</p>${reading}<div class="hook" ${alien ? "hidden" : ""}>前 3 秒　${esc(s.shots[0].line || s.shots[0].action)}</div><div class="check">${warnings(s)}</div><details><summary>查看并编辑 ${s.shots.length} 个分镜</summary>${edits}</details><div class="tools"><button data-rewrite>单条精修</button>${s.previous ? "<button data-undo>恢复上一稿</button>" : ""}</div></div>`;
+        return `<div class="card" data-n="${i}"><div class="cardTop"><label><input type="checkbox" data-select ${s.selected ? "checked" : ""}>${esc(s.title)}</label><b>${esc(s.angle)}</b></div><small>${esc(s.model)}</small><p>${esc(s.idea)}</p>${evidence(s.topic)}${reading}<div class="hook" ${alien ? "hidden" : ""}>前 3 秒　${esc(s.shots[0].line || s.shots[0].action)}</div><div class="check">${warnings(s)}</div><details><summary>查看并编辑 ${s.shots.length} 个分镜</summary>${edits}</details><div class="tools"><button data-rewrite>单条精修</button>${s.previous ? "<button data-undo>恢复上一稿</button>" : ""}</div></div>`;
       })
       .join("");
   $("#all").onclick = () => {
@@ -293,6 +326,7 @@ async function work(fn) {
 }
 $("#form").onsubmit = (e) => {
   e.preventDefault();
+  if (automatic() && !file && !photo) return $("#file").click();
   if (!file && !photo && !$("#name").value.trim()) {
     say("商品图和名称至少填一项");
     $("#name").focus();
@@ -323,15 +357,44 @@ $("#form").onsubmit = (e) => {
       directions: chosen(),
     };
     for (const f of fields) spec[f] = $("#" + f).value.trim();
+    let topics;
+    if (automatic()) {
+      say("正在识图、检索科学资料并逐页复核，可能需要几分钟…");
+      const info = (researchCache ??= await post(
+        "/research",
+        JSON.stringify({ photo }),
+      ));
+      topics = info.topics;
+      Object.assign(spec, {
+        auto: true,
+        scene: "alien",
+        name: info.name,
+        claims: info.claims,
+        audience: "",
+        ban: "",
+        directions: angles.slice(0, topics.length),
+        facts: topics.map((t) => t.fact),
+        knowledge: topics[0].fact,
+        source: topics[0].url,
+      });
+      say(
+        "已识别" +
+          spec.name +
+          "，通过 " +
+          topics.length +
+          " 个知识点，正在写 30 秒双人分镜…",
+      );
+    }
     const data = await post("/scripts", JSON.stringify(spec));
     batch = {
       spec,
       id: crypto.randomUUID(),
       date: new Date().toLocaleString(),
-      scripts: data.scripts.map((x) => ({
+      scripts: data.scripts.map((x, i) => ({
+        topic: topics?.[i],
         ...x,
         model: data.model,
-        selected: false,
+        selected: !!topics,
       })),
     };
   });
@@ -358,6 +421,13 @@ $("#drafts").onclick = (e) => {
       ...batch.spec,
       model: $("#refiner").value,
       directions: [s.angle],
+      ...(s.topic
+        ? {
+            knowledge: s.topic.fact,
+            source: s.topic.url,
+            facts: [s.topic.fact],
+          }
+        : {}),
       revision:
         $("#note").value + "\n原稿：" + JSON.stringify(old).slice(0, 1200),
     };
@@ -366,6 +436,7 @@ $("#drafts").onclick = (e) => {
       const data = await post("/scripts", JSON.stringify(spec));
       batch.scripts[i] = {
         ...data.scripts[0],
+        topic: s.topic,
         model: data.model,
         selected: s.selected,
         previous: old,
@@ -373,7 +444,10 @@ $("#drafts").onclick = (e) => {
     });
   };
 };
-$("#new").onclick = () => load(null);
+$("#new").onclick = () => {
+  if (automatic()) $("#replace").click();
+  else load(null);
+};
 $("#history").onclick = () => {
   const list = saved();
   show(
@@ -435,7 +509,12 @@ $("#example").onclick = () => {
 try {
   models = (await (await fetch("/models")).json()).models;
   for (const m of models) $("#model").add(new Option(m, m));
-  if (new URLSearchParams(location.search).get("scene") === "alien") demo();
+  const page = new URLSearchParams(location.search).get("scene");
+  if (page === "auto") {
+    load(null);
+    $("#scene").value = "auto";
+    $("#scene").onchange();
+  } else if (page === "alien") demo();
   else load(saved()[0] || null);
   if (!models.length) say("未配置 OpenAI，仍可查看同题样稿。");
 } catch {
