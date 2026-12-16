@@ -226,7 +226,26 @@ function show(j) {
   link.href = play.source.url;
   link.rel = "noopener noreferrer";
   link.target = "_blank";
-  el(src, "small", "　模型核对 " + play.source.checked + "，发布前请对照原文");
+  el(
+    src,
+    "small",
+    (play.source.editorial ? "　原文核对 " : "　模型核对 ") +
+      play.source.checked +
+      "，发布前请对照原文",
+  );
+  for (const t of play.support || []) {
+    el(src, "blockquote", t.quote);
+    const a = el(src, "a", t.title + " ↗");
+    a.href = t.url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+  }
+  if (play.layout === "inset")
+    el(
+      root,
+      "p",
+      "第 11 镜起右下角固定展示商品原图。演示用于说明原理，不代表该单品的实测表现。",
+    );
   src.open = open[0] ?? false;
   const script = el(root, "details");
   el(script, "summary", "完整对白 · " + play.words + " 字 / 51 秒");
