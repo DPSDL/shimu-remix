@@ -157,7 +157,12 @@ async function kinetic(req, url) {
   try {
     await mkdir(dir);
     await pipeline(req, createWriteStream(dir + "/frames.mjpg"));
-    await writeFile(dir + "/music.pcm", beat(frames / 25, bpm, phase));
+    await writeFile(
+      dir + "/music.pcm",
+      url.searchParams.get("mute") === "1"
+        ? Buffer.alloc(frames * 7680)
+        : beat(frames / 25, bpm, phase),
+    );
     const output = dir + "/video.mp4";
     await run("ffmpeg", [
       "-v",

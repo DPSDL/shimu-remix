@@ -182,7 +182,7 @@ export async function renderKinetic(p, { post, progress }) {
     if (palette) {
       const colors = end
         ? sets.map((s) => s[0])
-        : i
+        : i || p.fillShot
           ? [a, b]
           : ["#FFD1AE", "#B8F3E4"];
       colors.forEach((c, k) => {
@@ -234,9 +234,9 @@ export async function renderKinetic(p, { post, progress }) {
     }
     text(palette ? "COLOR   /   STUDY" : "SLIDE   /   STUDY", 143, 55, 19, 228);
     text(
-      String(i + 1).padStart(2, "0") +
+      String((p.fillShot?.index ?? i) + 1).padStart(2, "0") +
         "   /   " +
-        String(p.shots.length).padStart(2, "0"),
+        String(p.fillShot?.count ?? p.shots.length).padStart(2, "0"),
       615,
       55,
       19,
@@ -322,7 +322,13 @@ export async function renderKinetic(p, { post, progress }) {
   }
   progress(100);
   return post(
-    "/kinetic?" + new URLSearchParams({ frames, bpm, phase }),
+    "/kinetic?" +
+      new URLSearchParams({
+        frames,
+        bpm,
+        phase,
+        ...(p.mute ? { mute: 1 } : {}),
+      }),
     new Blob(parts),
   );
 }
