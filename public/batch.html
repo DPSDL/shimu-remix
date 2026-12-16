@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>拾幕 · 商品写剧本</title>
+    <link rel="stylesheet" href="home.css" />
+    <link rel="stylesheet" href="batch.css" />
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="/" class="brand" aria-label="拾幕首页"
+          ><svg width="33" height="33" viewBox="0 0 32 32">
+            <path d="M5 4h12l-6 11H0zM21 4h10L19 28H8z" fill="#6843ec" />
+            <path d="M1 19h7l-5 9H1zM26 17l5 11H20z" fill="#a78bff" /></svg
+          >拾幕</a
+        >
+        <a class="tab active" href="/batch.html">商品写剧本</a
+        ><a class="tab" href="/">爆款复刻</a
+        ><button class="tab" id="history">历史草稿</button>
+        <button class="studio" id="new">＋ 新建</button>
+      </nav>
+    </header>
+    <main>
+      <div class="title">
+        <div>
+          <h1>一个商品，<span>多版剧本</span></h1>
+          <p>先比较开头和故事走向，选好再精修。这里不生成视频。</p>
+        </div>
+        <button id="example" class="secondary">查看四模型同题试写 ↗</button>
+      </div>
+      <div class="layout">
+        <form id="form">
+          <fieldset>
+            <h2>商品资料</h2>
+            <label class="photoZone" for="file"
+              ><img hidden id="picture" alt="商品预览" /><span
+                >＋ 添加商品图</span
+              ><small>拖入一张图片，或只填写商品名称</small></label
+            >
+            <input
+              id="file"
+              type="file"
+              accept=".png,.jpg,.jpeg,.webp"
+              hidden
+            />
+            <button type="button" hidden id="remove">移除图片</button>
+            <label
+              >商品名称<input
+                id="name"
+                placeholder="例如 深棕色通勤包"
+                maxlength="60"
+            /></label>
+            <label
+              >已确认卖点<textarea
+                id="claims"
+                placeholder="一行一条。未填写时仅依据可见外观。"
+                maxlength="400"
+              ></textarea>
+            </label>
+            <label
+              >目标受众<input
+                id="audience"
+                placeholder="例如 坐地铁的上班族"
+                maxlength="100"
+            /></label>
+            <label
+              >禁用表达<input
+                id="ban"
+                placeholder="例如 防水、秒取、轻盈"
+                maxlength="180"
+            /></label>
+            <div class="config">
+              <label
+                >单条时长<select id="seconds">
+                  <option>15</option>
+                  <option selected>20</option>
+                  <option>30</option>
+                  <option>45</option>
+                </select></label
+              ><label>初稿模型<select id="model"></select></label>
+            </div>
+            <h3>创作方向 <small>每个方向一条</small></h3>
+            <div id="angles"></div>
+            <button class="primary" id="write" disabled>批量写剧本</button>
+            <small
+              >调用 OpenAI，按量计费。仅发送商品缩略图、资料和写作要求，不调用
+              Muse。</small
+            >
+          </fieldset>
+        </form>
+        <section class="board">
+          <div id="status" role="status" hidden></div>
+          <div id="drafts"></div>
+        </section>
+      </div>
+    </main>
+    <dialog>
+      <button class="close" aria-label="关闭">×</button>
+      <div id="dialogBody"></div>
+    </dialog>
+    <script type="module" src="./batch.mjs"></script>
+  </body>
+</html>

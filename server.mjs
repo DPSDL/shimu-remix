@@ -1,5 +1,5 @@
 import { videoTask, museConfig } from "./muse.mjs";
-import { adapt, modelList } from "./ai.mjs";
+import { adapt, modelList, batchScripts } from "./ai.mjs";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { spawn } from "node:child_process";
@@ -318,7 +318,7 @@ async function muse(req) {
   return videoTask(data, { picture: (id) => frame(id), normalize });
 }
 let writing = false;
-async function script(req) {
+async function script(req, batch = false) {
   check(!writing, "已有改编任务正在进行");
   check(Number(req.headers["content-length"]) < 16384);
   writing = true;
@@ -331,7 +331,7 @@ async function script(req) {
     } catch {
       throw Error("参数格式有误");
     }
-    return await adapt(data, frame);
+    return await (batch ? batchScripts : adapt)(data, frame);
   } finally {
     writing = false;
   }
@@ -365,8 +365,8 @@ http
           res.end(JSON.stringify(task));
           return;
         }
-        if (path === "/adapt") {
-          const plan = await script(req);
+        if (path === "/adapt" || path === "/scripts") {
+          const plan = await script(req, path === "/scripts");
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(plan));
           return;
