@@ -29,11 +29,21 @@ function settings() {
   const plain =
     u.protocol === "http:" &&
     !["127.0.0.1", "localhost", "[::1]"].includes(u.hostname);
-  return { base, key, plain, enabled: !plain || e.MUSE_ALLOW_HTTP === "true" };
+  return {
+    base,
+    key,
+    plain,
+    enabled: !plain || e.MUSE_ALLOW_HTTP === "true",
+    preferVideo: e.MUSE_DEFAULT_VIDEO === "true",
+  };
 }
 export function museConfig() {
-  const { enabled, plain } = settings();
-  return { enabled: !!enabled, plain: !!plain };
+  const { enabled, plain, preferVideo } = settings();
+  return {
+    enabled: !!enabled,
+    plain: !!plain,
+    defaultVideo: !!enabled && !!preferVideo,
+  };
 }
 export function mediaUrl(base, path) {
   if (typeof path !== "string") throw Error("Muse 未返回视频地址");

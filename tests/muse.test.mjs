@@ -55,3 +55,40 @@ test("复刻镜头带中文台词，独立配音模式不追加原声指令", ()
     /今天搭哪种颜色/,
   );
 });
+
+test("Muse 默认视频须显式开启且网关可用，不返回密钥", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { execFileSync } = await import("node:child_process");
+  const cwd = await mkdtemp(join(tmpdir(), "shimu-default-"));
+  const moduleUrl = new URL("../muse.mjs", import.meta.url).href;
+  try {
+    for (const [extra, enabled, defaultVideo] of [
+      ["MUSE_DEFAULT_VIDEO=true", false, false],
+      ["MUSE_ALLOW_HTTP=true", true, false],
+      ["MUSE_ALLOW_HTTP=true\nMUSE_DEFAULT_VIDEO=true", true, true],
+    ]) {
+      await writeFile(
+        join(cwd, ".env"),
+        "MUSE_BASE_URL=http://muse.example/v1\nMUSE2API_KEY=test\n" + extra,
+      );
+      const result = execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `import {museConfig} from "${moduleUrl}";console.log(JSON.stringify(museConfig()))`,
+        ],
+        { cwd },
+      );
+      assert.deepEqual(JSON.parse(result), {
+        enabled,
+        plain: true,
+        defaultVideo,
+      });
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});

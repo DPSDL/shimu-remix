@@ -526,6 +526,8 @@ try {
   $("mode").querySelector("[value=muse]").disabled = !(
     gateway.enabled || gateway.plain
   );
+  if (!batch && gateway.defaultVideo && gateway.enabled)
+    $("mode").value = "muse";
   if (batch) {
     await navigator.locks.request(key, { ifAvailable: true }, (lock) => {
       if (!lock) {
