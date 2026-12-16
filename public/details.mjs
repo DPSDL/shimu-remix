@@ -60,6 +60,18 @@ export function storyboard(box, n) {
           : "") +
         "<div>" +
         field("原片", sample || "等待画面分析") +
+        (s.flow
+          ? field(
+              "场景 " +
+                s.flow.scene +
+                " · " +
+                { continue: "动作延续", cut: "同场切镜", scene: "场景起点" }[
+                  s.flow.link
+                ],
+              s.flow.cast + " / " + s.flow.setting,
+            ) + field("动作", s.flow.start + " → " + s.flow.end)
+          : "") +
+        (s.warning ? field("核对", s.warning) : "") +
         field("改编", s.action || "等待剧本生成") +
         field(
           "台词",
@@ -77,9 +89,15 @@ export function storyboard(box, n) {
         "," +
         s.end +
         '" target="_blank" rel="noopener">播放原片此段 ↗</a>' +
+        (s.seed
+          ? '<a href="' +
+            url(s.seed) +
+            '" target="_blank" rel="noopener">继承的上一段尾帧 ↗</a>'
+          : "") +
         (s.clip
           ? '<a href="' +
             url(s.clip) +
+            (s.range ? "#t=" + s.range : "") +
             '" target="_blank" rel="noopener">查看生成镜头 ↗</a>'
           : "") +
         "</div></div></div>" +

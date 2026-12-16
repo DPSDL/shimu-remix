@@ -300,3 +300,51 @@
     gap: 4px;
   }
 }
+#results,
+#science {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  margin: 20px 0;
+  padding: clamp(15px, 3vw, 32px);
+  overflow-wrap: anywhere;
+}
+#simple .bar,
+#science .bar,
+#results .bar,
+.extra {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+#simple select {
+  padding: 7px;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 8px;
+}
+#science h2,
+#results h2 {
+  font-size: 20px;
+  margin: 0;
+}
+#science p,
+#science blockquote {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+#stories article,
+#stories details {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+#stories summary,
+#stories a,
+#research {
+  color: #603ad4;
+  cursor: pointer;
+}
+#jobs a {
+  display: block;
+  padding: 12px 0;
+}

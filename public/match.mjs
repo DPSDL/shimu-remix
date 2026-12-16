@@ -4,14 +4,18 @@ const key = "shimu-match";
 const labels = {
   quote: "已识别切点",
   planning: "分析动作 · 关键帧换品",
+  checking: "核对人物、背景和动作",
+  review: "有差异待确认",
+  checked: "已核对动态片段",
   ready: "检查换品效果",
-  generating: "Muse 并行生成",
+  generating: "Muse 分段生成",
   rendering: "按原片切点合成",
   paused: "已暂停",
   partial: "部分镜头生成失败",
   done: "成片已导出",
 };
-const active = (s) => ["planning", "generating", "rendering"].includes(s);
+const active = (s) =>
+  ["checking", "planning", "generating", "rendering"].includes(s);
 
 export function matchUI({ post, page, esc }) {
   const $ = (s) => document.querySelector(s);
@@ -39,6 +43,16 @@ export function matchUI({ post, page, esc }) {
     let controls = "";
     if (state === "quote" || (state === "paused" && (!j.plan || n < count)))
       controls = action("prepare", n ? "继续关键帧换品" : "生成剧本与换品首帧");
+    else if (state === "review")
+      controls = action("approve", "已核对，接受所列差异");
+    else if (state === "checked")
+      controls = action("finish", "合成已核对的片段");
+    else if (
+      state === "paused" &&
+      j.continuity &&
+      (!j.preflight || done === count)
+    )
+      controls = action("audit", "重新检查连贯性");
     else if (["ready", "partial", "paused"].includes(state)) {
       if (failed)
         controls = action(
@@ -48,7 +62,7 @@ export function matchUI({ post, page, esc }) {
       else
         controls = action(
           "generate",
-          state === "ready" ? "开始并行生成" : "继续未完成镜头",
+          state === "ready" ? "确认分镜，开始生成" : "继续未完成镜头",
         );
       if (!j.preview || j.preview.missing !== count - done)
         controls += action("preview", "先看节奏预览 · 不调用 Muse");
@@ -61,12 +75,14 @@ export function matchUI({ post, page, esc }) {
           ? "自动配乐＋动作原声"
           : "仅动作原声";
     const casting =
-      j.cast === "product" ? "主角参考商品图 1 的模特" : "保留原片人物";
+      j.cast === "product" ? "优先使用商品图 1 的模特" : "保留原片人物";
     const notice =
       state === "quote"
         ? "预计 1 次剧本分析、" +
           Math.ceil(count / 4) +
-          " 次图片编辑。确认换品效果后才提交 Muse。"
+          " 次图片编辑" +
+          (j.continuity ? "、1 次首帧检查" : "") +
+          "。确认换品效果后才提交 Muse。"
         : (j.plan ? "剧本已生成，可在下方逐镜核对。" : "") ||
           "保留原片画幅，按起始、中间、结束三帧分析每个镜头。";
     const output = j.output || j.preview;
@@ -86,7 +102,7 @@ export function matchUI({ post, page, esc }) {
         localStorage.setItem(historyKey, j.name);
     } catch {}
     $("#matchTop").innerHTML =
-      `<small>按原片换品　/　${j.duration.toFixed(2)} 秒　/　${count} 镜</small><h2>${esc(j.name)}</h2><b>${labels[state]}　·　换品 ${n}/${count}　·　视频 ${done}/${count}</b><progress max="${count * 2}" value="${n + done}"></progress><p>${esc(notice)}</p><p>后台执行，可关页或返回复刻继续制作。每镜 3 个参考帧 · ${casting} · ${sound}</p>${note ? `<p role="alert">${esc(note)}</p>` : ""}<div class="matchActions">${controls}<a href="/media/${j.video}" target="_blank" rel="noopener">查看原片</a>${n === count && j.photos.length === 1 ? `<a href="/series.html?seed=${j.id}">用这组分镜批量换品 →</a>` : ""}</div>`;
+      `<small>按原片换品　/　${j.duration.toFixed(2)} 秒　/　${count} 镜</small><h2>${esc(j.name)}</h2><b>${labels[state]}　·　换品 ${n}/${count}　·　视频 ${done}/${count}</b><progress max="${count * 2}" value="${n + done}"></progress><p>${esc(notice)}${j.requests ? " " + j.requests + " 段动态任务，连续动作按顺序生成。" : ""}</p>${j.review?.warnings?.length ? "<p role='alert'>" + (j.review.accepted ? "已接受差异" : "请核对下方标记") + " · " + j.review.warnings.map((w) => "第 " + w.index + " 镜 " + esc(w.reason)).join(" / ") + "</p>" : ""}<p>后台执行，可关页或返回复刻继续制作。每镜 3 个参考帧 · ${casting} · ${sound}</p>${note ? `<p role="alert">${esc(note)}</p>` : ""}<div class="matchActions">${controls}<a href="/media/${j.video}" target="_blank" rel="noopener">查看原片</a>${n === count && j.photos.length === 1 ? `<a href="/series.html?seed=${j.id}">旧版批量静帧预览 →</a>` : ""}</div>`;
     if (output && $("#matchOutput video")?.dataset.id !== output.id)
       $("#matchOutput").innerHTML =
         `<video data-id="${output.id}" src="/media/${output.id}" controls playsinline></video><a download="${esc(output.name)}" href="/media/${output.id}">${j.output ? "下载成片" : "下载节奏预览"}</a>`;
@@ -126,11 +142,16 @@ export function matchUI({ post, page, esc }) {
     const btn = e.target.closest("[data-op]");
     if (!btn || busy) return;
     const op = btn.dataset.op;
+    if (
+      op === "audit" &&
+      !confirm("将调用一次剧本模型检查连贯性，可能计费。继续？")
+    )
+      return;
     const total = $("#matchGrid").querySelectorAll(".shotnote").length;
     if (
       op === "prepare" &&
       !confirm(
-        "将参考帧和商品图发给配置的模型做分析和图片编辑，可能计费。请确认拥有素材和人物肖像的使用授权。",
+        "将参考帧和商品图发给配置的模型做分析、图片编辑和连贯性检查，可能计费。请确认拥有素材和人物肖像的使用授权。",
       )
     )
       return;
@@ -139,7 +160,7 @@ export function matchUI({ post, page, esc }) {
       !confirm(
         "全片 " +
           total +
-          " 镜，按每镜 5 秒申请。仅提交待生成镜头，明确失败后重试会重新计费。公网 HTTP 网关可能泄露密钥和素材。继续？",
+          " 镜，连续短镜可共用一段，每段申请 5 秒，完成后用剧本模型核对接点。仅提交待生成镜头，明确失败后重试会重新计费。公网 HTTP 网关可能泄露密钥和素材。继续？",
       )
     )
       return;

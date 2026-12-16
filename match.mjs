@@ -1,3 +1,9 @@
+import { checkContinuity } from "./ai.mjs";
+import { limit } from "./queue.mjs";
+import { chains, linkShots, groupAction, nextSeed } from "./continuity.mjs";
+const worker = limit(3),
+  encoding = limit(1),
+  dispatch = limit(3);
 import { soundtrack } from "./score.mjs";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile, rename, mkdir, rm } from "node:fs/promises";
@@ -150,6 +156,7 @@ export async function inspect(input, h, persist = true) {
     shots,
     duration,
     state: "quote",
+    continuity: persist,
     cast,
     sound,
     name: String(input.name || "商品短片").slice(0, 60),
@@ -196,7 +203,7 @@ export async function prepare(
     const edits = async () =>
       pool(
         stages,
-        2,
+        j.continuity ? 1 : 2,
         async ({ group, i }) => {
           const file = (sheets || dir) + "/sheet" + i + ".jpg",
             edited = dir + "/out" + i + ".png";
@@ -217,10 +224,43 @@ export async function prepare(
               file,
             );
           if (sourceOnly) return;
+          const guides = [];
+          if (j.continuity && i) {
+            const prior = j.shots.slice(0, i * 4).filter((s) => s.anchor);
+            for (const s of group) {
+              const scene = prior.find((x) => x.flow.scene === s.flow.scene);
+              const actor = prior.find((x) => x.flow.cast === s.flow.cast);
+              for (const ref of [scene, actor]) {
+                if (
+                  ref &&
+                  guides.length < 4 &&
+                  !guides.some((g) => g.path === h.media(ref.anchor))
+                )
+                  guides.push({
+                    path: h.media(ref.anchor),
+                    label:
+                      "scene " +
+                      ref.flow.scene +
+                      " / " +
+                      ref.flow.cast +
+                      " / " +
+                      ref.flow.setting,
+                  });
+              }
+            }
+          }
           const context = group
             .map((s, k) => {
               const plan = j.plan?.shots[j.shots.indexOf(s)];
-              return plan ? k + 1 + ". " + plan.source + " " + plan.action : "";
+              return plan
+                ? k +
+                    1 +
+                    ". " +
+                    (s.flow ? JSON.stringify(s.flow) : "") +
+                    plan.source +
+                    " " +
+                    plan.action
+                : "";
             })
             .join("\n");
           await replaceSheet(
@@ -231,6 +271,7 @@ export async function prepare(
             "2×2",
             j.cast,
             context,
+            guides,
           );
           const w = Math.round(Math.min(512, 768 * j.ratio) / 2) * 2,
             height = Math.round(Math.min(768, 512 / j.ratio) / 2) * 2;
@@ -288,7 +329,7 @@ export async function prepare(
         }
         await checkpoint(j);
       }
-      j.plan = await adapt(
+      const result = await adapt(
         {
           model: j.model,
           video: j.video,
@@ -297,11 +338,15 @@ export async function prepare(
           segments: j.shots.map((s) => s.frames / 30),
           originalSound: true,
           cast: j.cast,
+          continuity: j.continuity,
         },
         h.frame,
         strips,
         sourceOnly,
       );
+      if (j.continuity) linkShots({ ...j, plan: result });
+      j.plan = result;
+      j.requests = chains(j.shots).flat().length;
       await checkpoint(j);
     };
     await plan();
@@ -310,86 +355,114 @@ export async function prepare(
     await rm(dir, { recursive: true, force: true });
   }
 }
-async function animate(j, h) {
-  const available = j.shots.filter((s) => !s.clip && !s.failed);
-  let limited = false;
+export async function animate(j, h, send = videoTask, persist = save) {
+  let limited = false,
+    abort = false;
   await pool(
-    available,
+    chains(j.shots),
     3,
-    async (s) => {
-      const i = j.shots.indexOf(s),
-        shot = j.plan.shots[i];
-      const begin = Date.now();
-      s.stage = "提交中";
-      const task = {
-        token: s.token,
-        op: s.remote ? "poll" : "create",
-        image: s.anchor,
-        scene: true,
-        frameMode: j.ratio > 1.2 ? "16:9" : j.ratio > 0.85 ? "1:1" : "9:16",
-        seconds: 5,
-        brief:
-          "从首帧立即开始动作。保持同一主体、商品、环境及机位关系，在前" +
-          (s.frames / 30).toFixed(2) +
-          "秒内完成核心动作，随后自然保持落幅。保持首帧角色身份与发型，保留配角反应和镜面关系。使用自然现场动作原声，不要额外旁白、配乐、文字和水印。商品：" +
-          j.brief,
-        action:
-          shot.action +
-          (shot.line && j.sound !== "source"
-            ? " 角色自然说出这句普通话：" + shot.line
-            : ""),
-      };
-      if (!s.remote) s.prompt = makePayload(task, "").prompt;
-      await save(j);
-      for (;;) {
-        const out = await videoTask(task, {
-          picture: h.frame,
-          normalize: async (temp) => {
-            const meta = await h.probe(temp);
-            ensure(
-              Number(meta.format.duration) > 0 &&
-                meta.streams.some((x) => x.codec_type === "video"),
-              "无有效视频",
-            );
-            const id = uid("mp4");
-            await rename(temp, h.media(id));
-            return {
-              id,
-              duration: Number(meta.format.duration),
-              audio: meta.streams.some((x) => x.codec_type === "audio"),
+    async (take) => {
+      for (const group of take) {
+        if (j.pause || limited || abort) return;
+        const s = group.items[0],
+          i = group.index;
+        if (s.failed) return;
+        if (s.clip) continue;
+        await dispatch(async () => {
+          if (j.pause || limited || abort) return;
+          try {
+            const begin = Date.now();
+            s.stage = "提交中";
+            const task = {
+              token: s.token,
+              op: s.remote ? "poll" : "create",
+              image: await nextSeed(s, j.shots[i - 1], h, uid("jpg")),
+              scene: true,
+              frameMode:
+                j.ratio > 1.2 ? "16:9" : j.ratio > 0.85 ? "1:1" : "9:16",
+              seconds: 5,
+              brief:
+                "从首帧立即开始动作。保持同一主体、商品、环境及机位关系，在前" +
+                Math.min(5, (group.frames / 30) * 1.25).toFixed(2) +
+                "秒内完成核心动作，随后自然保持落幅。保持首帧角色身份与发型，保留配角反应和镜面关系。使用自然现场动作原声，不要额外旁白、配乐、文字和水印。商品：" +
+                j.brief,
+              action: groupAction(j, group),
             };
-          },
+            if (!s.remote)
+              for (const item of group.items) {
+                item.prompt = makePayload(task, "").prompt;
+                item.stage = "提交中";
+              }
+            await persist(j);
+            if (j.pause || limited || abort) return;
+            for (;;) {
+              const out = await send(task, {
+                picture: h.frame,
+                normalize: async (temp) => {
+                  const meta = await h.probe(temp);
+                  ensure(
+                    Number(meta.format.duration) > 0 &&
+                      meta.streams.some((x) => x.codec_type === "video"),
+                    "无有效视频",
+                  );
+                  const id = uid("mp4");
+                  await rename(temp, h.media(id));
+                  return {
+                    id,
+                    duration: Number(meta.format.duration),
+                    audio: meta.streams.some((x) => x.codec_type === "audio"),
+                  };
+                },
+              });
+              if (out.status === "succeeded") {
+                let offset = 0;
+                for (const item of group.items) {
+                  item.clip = {
+                    ...out.clip,
+                    offset,
+                    groupFrames: group.frames,
+                  };
+                  item.stage = "完成";
+                  offset += item.frames;
+                }
+                break;
+              }
+              if (out.status === "failed") {
+                s.failed = true;
+                s.stage =
+                  out.limit === "unavailable"
+                    ? "暂无可用账号"
+                    : out.limit
+                      ? "额度不足"
+                      : "生成失败";
+                for (const item of group.items) item.stage = s.stage;
+                if (out.limit) limited = out.limit;
+                break;
+              }
+              if (out.id) {
+                s.remote = out.id;
+                task.op = "poll";
+              }
+              s.stage = out.status === "queued" ? "已提交" : "生成中";
+              for (const item of group.items) {
+                item.stage = s.stage;
+                item.progress = out.progress;
+              }
+              await persist(j);
+              if (Date.now() - begin > 1200000)
+                throw Error("等待超时，请继续查询原任务");
+              await wait(6000);
+            }
+            await persist(j);
+          } catch (e) {
+            abort = true;
+            throw e;
+          }
         });
-        if (out.status === "succeeded") {
-          s.clip = out.clip;
-          s.stage = "完成";
-          break;
-        }
-        if (out.status === "failed") {
-          s.failed = true;
-          s.stage =
-            out.limit === "unavailable"
-              ? "暂无可用账号"
-              : out.limit
-                ? "额度不足"
-                : "生成失败";
-          if (out.limit) limited = out.limit;
-          break;
-        }
-        if (out.id) {
-          s.remote = out.id;
-          task.op = "poll";
-        }
-        s.stage = out.status === "queued" ? "已提交" : "生成中";
-        s.progress = out.progress;
-        await save(j);
-        if (Date.now() - begin > 1200000)
-          throw Error("等待超时，请继续查询原任务");
-        await wait(6000);
+        if (!s.clip) return;
       }
-      await save(j);
     },
-    () => j.pause || limited,
+    () => j.pause || limited || abort,
   );
   if (limited)
     throw Error(
@@ -400,6 +473,41 @@ async function animate(j, h) {
 }
 export async function match(data, h) {
   if (data.op === "inspect") return inspect(data, h);
+
+  if (data.op === "inspectBatch") {
+    const pics = data.photos;
+    ensure(
+      Array.isArray(pics) &&
+        pics.length > 0 &&
+        pics.length <= 36 &&
+        pics.every(
+          (f) =>
+            typeof f === "string" &&
+            /\.(jpg|jpeg|png|webp)$/.test(f) &&
+            h.media(f),
+        ),
+      "商品图无效",
+    );
+    const base = await inspect(
+      { ...data, photos: [pics[0]], sound: data.sound ?? "beat" },
+      h,
+      false,
+    );
+    return Promise.all(
+      pics.map(async (photo, i) => {
+        const j = {
+          ...base,
+          id: randomUUID(),
+          photos: [photo],
+          continuity: true,
+          name: base.name + " · 商品 " + (i + 1),
+          shots: base.shots.map((s) => ({ ...s, token: randomUUID() })),
+        };
+        await save(j);
+        return { id: j.id, name: j.name, count: j.shots.length };
+      }),
+    );
+  }
   const { id, op } = data;
   ensure(typeof id === "string" && /^[a-f0-9-]{36}$/.test(id), "任务 ID 无效");
   const active = running.get(id);
@@ -409,12 +517,46 @@ export async function match(data, h) {
   }
   const j = JSON.parse(await readFile(jobfile(id), "utf8"));
   if (running.has(id)) return running.get(id);
-  if (["planning", "generating", "rendering"].includes(j.state))
+  if (["planning", "generating", "rendering", "checking"].includes(j.state))
     j.state = "paused";
   if (op === "status" || op === "pause" || j.state === "done") return j;
-  if (["retry", "generate"].includes(op))
+  if (op === "approve") {
+    ensure(j.state === "review" && j.review?.warnings?.length, "无待确认项");
+    j.review.accepted = true;
+    if (!j.review.dynamic) j.preflight = j.review;
+    j.state = j.review.dynamic ? "checked" : "ready";
+    await save(j);
+    return j;
+  }
+  if (op === "finish")
+    ensure(
+      j.state === "checked" && j.shots.every((s) => s.clip),
+      "请先完成动态核对",
+    );
+  if (op === "audit")
+    ensure(
+      j.continuity && j.state === "paused" && j.shots.every((s) => s.anchor),
+      "尚未完成分镜",
+    );
+  if (["retry", "generate"].includes(op)) {
+    ensure(
+      !j.continuity ||
+        (j.preflight &&
+          j.state !== "review" &&
+          (!j.preflight.warnings.length || j.preflight.accepted)),
+      "先核对换品首帧",
+    );
+    ensure(
+      j.shots.some((s) => !s.clip),
+      "请检查合成状态",
+    );
+
     ensure(museConfig().enabled, "需启用 Muse 网关");
-  ensure(["prepare", "generate", "preview", "retry"].includes(op), "操作无效");
+  }
+  ensure(
+    ["prepare", "generate", "preview", "retry", "finish", "audit"].includes(op),
+    "操作无效",
+  );
   const ready = j.plan && j.shots.every((s) => s.anchor);
   if (op === "prepare") ensure(!ready, "关键帧已就绪");
   else ensure(ready, "需先完成关键帧换品");
@@ -423,6 +565,14 @@ export async function match(data, h) {
     j.preview?.missing === j.shots.filter((s) => !s.clip).length
   )
     return j;
+  if (op === "preview" && j.continuity)
+    ensure(
+      j.state !== "review" &&
+        j.preflight &&
+        (!j.preflight.warnings.length || j.preflight.accepted) &&
+        j.shots.some((s) => !s.clip),
+      "请先完成动态核对",
+    );
   const priorState = j.state;
   if (op === "retry") {
     ensure(
@@ -439,35 +589,72 @@ export async function match(data, h) {
   j.pause = false;
   delete j.error;
   j.state =
-    op === "prepare"
+    op === "prepare" || op === "audit"
       ? "planning"
-      : op === "preview"
+      : op === "preview" || op === "finish"
         ? "rendering"
         : "generating";
   running.set(id, j);
-  (async () => {
-    try {
+  try {
+    await save(j);
+  } catch (e) {
+    running.delete(id);
+    throw e;
+  }
+  worker(async () => {
+    const audit = async (dynamic) => {
+      j.state = "checking";
       await save(j);
-      if (op === "prepare") {
-        await prepare(j, h);
-        j.state = j.plan && j.shots.every((s) => s.anchor) ? "ready" : "paused";
-      } else {
-        if (op !== "preview") await animate(j, h);
-        if (j.pause) j.state = "paused";
-        else if (op !== "preview" && j.shots.some((s) => !s.clip))
-          j.state = "partial";
-        else {
-          j.state = "rendering";
-          await save(j);
-          const output = await renderMatch(j, h);
-          if (op === "preview") {
-            j.preview = output;
-            j.state = priorState;
-          } else {
-            j.output = output;
-            j.state = "done";
-          }
+      const warnings = await checkContinuity(j, dynamic, h.frame);
+      j.review = { warnings, dynamic, accepted: false };
+      if (!dynamic) j.preflight = j.review;
+      if (warnings.length) {
+        j.state = "review";
+        return false;
+      }
+      return true;
+    };
+    try {
+      if (j.pause) {
+        j.state = "paused";
+        return;
+      }
+      if (op === "prepare") await prepare(j, h);
+      if (op === "prepare" || op === "audit") {
+        if (j.pause || !j.plan || j.shots.some((s) => !s.anchor)) {
+          j.state = "paused";
+          return;
         }
+        const dynamic = j.shots.every((s) => s.clip);
+        if (j.continuity && !(await audit(dynamic))) return;
+        j.state = dynamic ? "checked" : "ready";
+        return;
+      }
+      if (op === "generate" || op === "retry") {
+        await animate(j, h);
+        if (j.pause) {
+          j.state = "paused";
+          return;
+        }
+        if (j.shots.some((s) => !s.clip)) {
+          j.state = "partial";
+          return;
+        }
+        if (j.continuity && !(await audit(true))) return;
+      }
+      if (j.pause) {
+        j.state = "paused";
+        return;
+      }
+      j.state = "rendering";
+      await save(j);
+      const output = await encoding(() => renderMatch(j, h));
+      if (op === "preview") {
+        j.preview = output;
+        j.state = priorState;
+      } else {
+        j.output = output;
+        j.state = "done";
       }
     } catch (e) {
       j.error = e.code
@@ -481,7 +668,7 @@ export async function match(data, h) {
         running.delete(id);
       }
     }
-  })().catch(() => console.error("高相似度任务保存失败", id));
+  }).catch(() => console.error("高相似度任务保存失败", id));
   return j;
 }
 
@@ -514,11 +701,15 @@ export async function renderMatch(j, h, variant = 0, title = "") {
       const name = i + ".mov",
         args = ["-v", "error", "-y"];
       if (!clip) args.push("-loop", "1", "-framerate", "30");
+      const rate = clip
+        ? playbackRate(clip.duration, (clip.groupFrames || s.frames) / 30)
+        : 1;
+      if (clip?.offset) args.push("-ss", String((clip.offset / 30) * rate));
       args.push(...h.input(h.media(clip?.id || s.anchor)));
       if (!clip?.audio)
         args.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
       const time = s.frames / 30;
-      const rate = clip ? playbackRate(clip.duration, time) : 1;
+
       ensure(Number.isFinite(rate) && rate > 0, "镜头时长无效");
       let visual = `settb=AVTB,setpts=(PTS-STARTPTS)/${rate},fps=30,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${s.frames}`;
       if (variant && frames < 60) {

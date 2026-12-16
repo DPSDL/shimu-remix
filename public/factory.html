@@ -24,9 +24,7 @@
     <main>
       <section class="hero">
         <h1>多组素材，<span>批量复刻</span></h1>
-        <p>
-          每条参考片搭配每件商品，按原片节奏生成。要保留原片构图，请选批量换品预览。
-        </p>
+        <p>先核对人物、场景和动作，再批量生成通过检查的短片。</p>
       </section>
       <form id="simple">
         <div class="drops">
@@ -54,7 +52,21 @@
           >
         </div>
         <div class="bar">
-          <a class="link" href="/series.html">按原片批量换品预览 →</a>
+          <label
+            >主角
+            <select id="cast">
+              <option value="product">优先商品图模特</option>
+              <option value="original">原片人物</option>
+            </select></label
+          >
+          <label
+            >声音
+            <select id="sound">
+              <option value="beat">节奏配乐</option>
+              <option value="source">原片声音</option>
+              <option value="natural">现场原声</option>
+            </select></label
+          >
         </div>
         <details>
           <summary>更多设置 ＋</summary>
@@ -62,7 +74,7 @@
             <label
               >剧本模型
               <select id="model">
-                <option value="">模板编排 · 不调用 GPT</option>
+                <option value="">请选择剧本模型</option>
               </select></label
             ><input
               id="title"
@@ -81,6 +93,24 @@
       <div id="notice" hidden>
         <span></span><a href="/#works">查看进度 →</a>
       </div>
+      <section id="results" hidden>
+        <div class="bar">
+          <h2>最近一批</h2>
+          <button class="primary" id="start" hidden></button>
+        </div>
+        <div id="jobs"></div>
+      </section>
+      <section id="science">
+        <div class="bar">
+          <div>
+            <h2>芽宝的地球观察室</h2>
+            <p>只用上面的商品图，逐件查资料，写外星人和真人的 30 秒对话。</p>
+          </div>
+          <button class="link" id="research">生成科普剧本 →</button>
+        </div>
+        <div id="stories" aria-live="polite"></div>
+      </section>
+      <a class="link" href="/series.html">旧版批量换品预览 →</a>
     </main>
     <script type="module" src="/simple.mjs"></script>
   </body>

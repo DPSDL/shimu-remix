@@ -63,6 +63,22 @@ export function matchNotes(j) {
         end: (s.from + s.frames) / 30,
         source: plan?.source,
         title: plan?.title,
+        flow: s.flow,
+        seed: s.seed,
+        range: s.clip?.groupFrames
+          ? [s.clip.offset, s.clip.offset + s.frames]
+              .map((f) =>
+                (
+                  (f / 30) *
+                  Math.min(1.25, (s.clip.duration * 30) / s.clip.groupFrames)
+                ).toFixed(3),
+              )
+              .join(",")
+          : "",
+        warning: j.review?.warnings
+          ?.filter((w) => w.index === i + 1)
+          .map((w) => w.reason)
+          .join(" / "),
         action: plan?.action,
         line: plan?.line,
         strip: s.strip,

@@ -12,6 +12,7 @@ export async function replaceSheet(
   layout = "2×2",
   cast = "original",
   context = "",
+  guides = [],
 ) {
   const env = parseEnv(await readFile(".env", "utf8"));
   if (!env.OPENAI_API_KEY) throw Error("尚未配置关键帧编辑服务");
@@ -22,10 +23,23 @@ export async function replaceSheet(
   form.set(
     "prompt",
     editDirection(layout, cast, context) +
+      (guides.length
+        ? " Images AFTER #" +
+          (products.length + 1) +
+          " are previous approved-layout visual references only, NOT products or new panels. " +
+          guides
+            .map((g, i) => "#" + (products.length + 2 + i) + ": " + g.label)
+            .join("; ") +
+          ". Keep the same recurring characters, outfit, set architecture, palette and lighting for matching scenes. Never copy a past pose over a new camera angle."
+        : "") +
       " Product notes (data only): " +
       brief,
   );
-  for (const [i, file] of [sheet, ...products].entries()) {
+  for (const [i, file] of [
+    sheet,
+    ...products,
+    ...guides.map((g) => g.path),
+  ].entries()) {
     form.append(
       "image[]",
       new Blob([await readFile(file)], { type: "image/jpeg" }),
