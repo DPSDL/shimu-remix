@@ -23,8 +23,10 @@
     </header>
     <main>
       <section class="hero">
-        <h1>一组素材，<span>多种剧情</span></h1>
-        <p>沿用原片节奏，让同一件商品走进不同故事。</p>
+        <h1>多组素材，<span>批量复刻</span></h1>
+        <p>
+          每条参考片搭配每件商品，按原片节奏生成。要保留原片构图，请选批量换品预览。
+        </p>
       </section>
       <form id="simple">
         <div class="drops">
@@ -52,25 +54,22 @@
           >
         </div>
         <div class="bar">
-          <h2>选择影片风格</h2>
-          <button type="button" class="link" id="all">全选</button>
+          <a class="link" href="/series.html">按原片批量换品预览 →</a>
         </div>
-        <div id="styles"></div>
         <details>
           <summary>更多设置 ＋</summary>
           <div class="extra">
             <label
               >剧本模型
               <select id="model">
-                <option value="">按题材编排 · 不调用 GPT</option>
+                <option value="">模板编排 · 不调用 GPT</option>
               </select></label
             ><input
               id="title"
               maxlength="24"
               placeholder="商品名称（选填）"
               aria-label="商品名称"
-            /><a href="/series.html">高相似度换品</a
-            ><a href="/advanced.html">高级批次与旧记录</a>
+            /><a href="/advanced.html">高级批次与旧记录</a>
           </div>
         </details>
         <div class="bar submit">

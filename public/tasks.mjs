@@ -36,6 +36,9 @@ export function monitor(esc, refreshFilms) {
         ["paused", "failed"].includes(j.state),
       );
       const done = jobs.filter((j) => j.output);
+      for (const j of done)
+        if (j.hasNotes)
+          localStorage.setItem("shimu-notes:" + j.output.id, "#report=" + j.id);
       const fresh = done.some((j) => !seen.has(j.id));
       seen = new Set(done.map((j) => j.id));
       const label = busy.length
@@ -74,7 +77,9 @@ export function monitor(esc, refreshFilms) {
             "</b><small>" +
             esc(j.stage) +
             (j.error ? " · " + esc(j.error) : "") +
-            "</small></div>" +
+            '</small></div><a class="link" href="#report=' +
+            j.id +
+            '">查看制作详情</a>' +
             action +
             "</div>"
           );

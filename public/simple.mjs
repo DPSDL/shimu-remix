@@ -1,49 +1,19 @@
-import { genres as styles } from "./genres.mjs";
 import { remix } from "./remix.mjs";
 import { submit } from "./tasks.mjs";
 const $ = (id) => document.getElementById(id);
-const selected = new Set(styles.slice(0, 3).map((s) => s[0]));
+
 const files = { refs: [], products: [] };
 let gateway;
 function update() {
-  const n = files.refs.length * files.products.length * selected.size;
+  const n = files.refs.length * files.products.length;
   $("hint").textContent = n
     ? files.refs.length +
       " 条参考 × " +
       files.products.length +
-      " 件商品 × " +
-      selected.size +
-      " 种风格" +
-      " · Muse 原声，按量计费"
-    : "已选 " + selected.size + " 种风格 · Muse 动态视频与原声";
+      " 件商品 · Muse 按商品图生成，按量计费"
+    : "每个组合生成一条视频";
   $("go").textContent = n ? "一键生成 " + n + " 条" : "开始批量复刻";
-  $("all").textContent = selected.size === styles.length ? "恢复推荐" : "全选";
-  for (const btn of $("styles").children)
-    btn.setAttribute("aria-pressed", selected.has(btn.dataset.style));
 }
-for (const [id, label, hook] of styles) {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.dataset.style = id;
-  btn.innerHTML =
-    '<span class="scene"><b>' +
-    label +
-    "</b><small>" +
-    hook +
-    "</small></span>";
-  btn.onclick = () => {
-    if (selected.has(id)) selected.delete(id);
-    else selected.add(id);
-    update();
-  };
-  $("styles").append(btn);
-}
-$("all").onclick = () => {
-  const n = selected.size === styles.length ? 3 : styles.length;
-  selected.clear();
-  styles.slice(0, n).forEach(([id]) => selected.add(id));
-  update();
-};
 for (const kind of Object.keys(files)) {
   const field = $(kind),
     box = field.parentNode,
@@ -105,13 +75,13 @@ async function upload(f, ref) {
 }
 $("simple").onsubmit = async (e) => {
   e.preventDefault();
-  const n = files.refs.length * files.products.length * selected.size;
+  const n = files.refs.length * files.products.length;
   const model = $("model").value;
   $("error").textContent = "";
   if (!n || n > 36)
     return ($("error").textContent = n
-      ? "每批最多 36 条，请减少素材或风格。"
-      : "请上传参考视频、商品图，并至少保留一种风格。");
+      ? "每批最多 36 条，请减少素材。"
+      : "请上传参考视频、商品图。");
   if (!gateway?.enabled && !gateway?.plain)
     return ($("error").textContent = "当前未配置 Muse，请检查视频服务。");
   $("simple").inert = true;
@@ -128,8 +98,7 @@ $("simple").onsubmit = async (e) => {
     const counts = refs.map(
       (ref) => remix(ref, [products[0]], "", "").shots.length,
     );
-    const shots =
-      counts.reduce((a, b) => a + b, 0) * products.length * selected.size;
+    const shots = counts.reduce((a, b) => a + b, 0) * products.length;
     if (
       !confirm(
         "共 " +
@@ -149,24 +118,23 @@ $("simple").onsubmit = async (e) => {
     $("go").textContent = "提交中，请勿关页…";
     const jobs = [];
     for (const [r, ref] of refs.entries())
-      for (const [i, pic] of products.entries())
-        for (const theme of selected) {
-          const title = $("title").value.trim();
-          jobs.push(
-            submit({
-              mode: "muse-video",
-              genre: theme,
-              confirmed: counts[r],
-              confirmPlain: !!gateway.plain,
-              video: ref.id,
-              filename: "参考" + (r + 1) + "-商品" + (i + 1),
-              photos: [pic.id],
-              title,
-              claims: "",
-              model,
-            }),
-          );
-        }
+      for (const [i, pic] of products.entries()) {
+        const title = $("title").value.trim();
+        jobs.push(
+          submit({
+            mode: "muse-video",
+
+            confirmed: counts[r],
+            confirmPlain: !!gateway.plain,
+            video: ref.id,
+            filename: "参考" + (r + 1) + "-商品" + (i + 1),
+            photos: [pic.id],
+            title,
+            claims: "",
+            model,
+          }),
+        );
+      }
     const results = await Promise.allSettled(jobs);
     const failed = results.filter((r) => r.status === "rejected");
     $("notice").hidden = false;

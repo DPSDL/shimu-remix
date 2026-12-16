@@ -112,13 +112,13 @@
               </select>
               <label for="motion">视频模式</label>
               <select id="motion" disabled>
-                <option value="match" disabled>高相似度 · Muse 并行</option>
+                <option value="match" disabled>按原片换品 · 先看分镜</option>
                 <option value="auto" selected>自动卡点</option>
                 <option value="palette">色卡变装</option>
                 <option value="slide">滑切海报</option>
                 <option value="">图文样片</option>
                 <option value="muse-video" disabled>
-                  Muse 动态视频 · 原声
+                  商品图自由生成 · Muse 原声
                 </option>
               </select>
               <small id="scope">正在读取配置</small>
@@ -130,7 +130,7 @@
           <div id="progress" role="status" hidden></div>
           <button type="button" class="link" id="pause" hidden>
             暂停后续镜头</button
-          ><a id="lastMatch" hidden>查看最近的高相似度任务 →</a>
+          ><a id="lastMatch" hidden>查看最近的复刻详情 →</a>
           <div id="resume" hidden>
             <span></span><button type="button" id="continue">继续任务</button
             ><button type="button" id="retry" hidden>重试失败镜头</button
@@ -156,8 +156,15 @@
         <div id="history"></div>
         <div id="library"></div>
       </section>
+      <section id="report" hidden>
+        <button class="link" data-page="works">← 我的作品</button>
+        <div class="reporthead"></div>
+        <div class="sheet"></div>
+        <div class="export"></div>
+      </section>
       <section id="match" hidden>
-        <button data-page="create" class="link">← 返回复刻</button>
+        <button data-page="create" class="link">← 返回复刻</button
+        ><button data-page="works" class="link">我的作品 →</button>
         <div class="matchPanel">
           <div id="matchTop"></div>
           <div id="matchOutput"></div>

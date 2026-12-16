@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, writeFile, rename, mkdir, rm } from "node:fs/promises";
 import { replaceSheet } from "./anchors.mjs";
 import { adapt } from "./ai.mjs";
-import { videoTask, museConfig } from "./muse.mjs";
+import { videoTask, museConfig, makePayload } from "./muse.mjs";
 const running = new Map();
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const uid = (ext) => randomUUID() + "." + ext;
@@ -254,6 +254,15 @@ export async function prepare(
             ),
         ),
       );
+      if (!sheets && !sourceOnly) {
+        for (const [i, s] of j.shots.entries()) {
+          if (s.strip) continue;
+          const id = uid("jpg");
+          await rename(dir + "/strip" + (i + 1) + ".jpg", h.media(id));
+          s.strip = id;
+        }
+        await checkpoint(j);
+      }
       j.plan = await adapt(
         {
           model: j.model,
@@ -286,7 +295,6 @@ async function animate(j, h) {
         shot = j.plan.shots[i];
       const begin = Date.now();
       s.stage = "提交中";
-      await save(j);
       const task = {
         token: s.token,
         op: s.remote ? "poll" : "create",
@@ -295,10 +303,14 @@ async function animate(j, h) {
         frameMode: j.ratio > 1.2 ? "16:9" : j.ratio > 0.85 ? "1:1" : "9:16",
         seconds: 5,
         brief:
-          "只出现附图中已替换完成的商品，保留衣物款式颜色。五秒完整演绎以下单个镜头动作，前中后分别对应起始、过渡、落幅。使用自然现场动作原声，不要人声、音乐、文字和水印。商品：" +
+          "从首帧立即开始动作。保持同一主体、商品、环境及机位关系，在前" +
+          (s.frames / 30).toFixed(2) +
+          "秒内完成核心动作，随后自然保持落幅。不得增添转场或换人。使用自然现场动作原声，不要人声、音乐、文字和水印。商品：" +
           j.brief,
         action: shot.action,
       };
+      if (!s.remote) s.prompt = makePayload(task, "").prompt;
+      await save(j);
       for (;;) {
         const out = await videoTask(task, {
           picture: h.frame,
@@ -443,6 +455,10 @@ export async function match(data, h) {
   return j;
 }
 
+// Trim surplus footage instead of speeding up a five-second clip into a flash cut.
+export function playbackRate(duration, target) {
+  return Math.min(1.25, duration / target);
+}
 export function tempo(rate) {
   const filters = [];
   while (rate > 2) {
@@ -472,7 +488,7 @@ export async function renderMatch(j, h, variant = 0, title = "") {
       if (!clip?.audio)
         args.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
       const time = s.frames / 30;
-      const rate = clip ? clip.duration / time : 1;
+      const rate = clip ? playbackRate(clip.duration, time) : 1;
       ensure(Number.isFinite(rate) && rate > 0, "镜头时长无效");
       let visual = `settb=AVTB,setpts=(PTS-STARTPTS)/${rate},fps=30,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${s.frames}`;
       if (variant && frames < 60) {

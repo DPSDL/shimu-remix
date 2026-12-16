@@ -1,3 +1,4 @@
+import { productionNotes } from "./public/reports.mjs";
 import { mkdir, readdir, readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -52,6 +53,7 @@ export async function queue(dir, execute, concurrency = 3) {
             await save(j);
           });
           if (output) {
+            j.notes = productionNotes(j);
             delete j.input;
             delete j.project;
             delete j.tokens;
@@ -113,6 +115,7 @@ export async function queue(dir, execute, concurrency = 3) {
       total,
     } = j;
     return {
+      hasNotes: !!j.notes,
       id,
       name,
       created,
@@ -135,6 +138,7 @@ export async function queue(dir, execute, concurrency = 3) {
         .filter(Boolean)
         .map(view);
     let j = jobs.get(id);
+    if (op === "notes" && j) return { ...view(j), notes: productionNotes(j) };
     if (op === "submit") {
       if (!/^[a-f0-9-]{36}$/.test(id) || typeof id !== "string")
         throw Error("任务编号无效");

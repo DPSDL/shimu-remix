@@ -1,3 +1,4 @@
+import { makePayload } from "./muse.mjs";
 import { genreFor, direct } from "./public/genres.mjs";
 import { styles } from "./public/styles.mjs";
 import { createCanvas, loadImage, GlobalFonts } from "@napi-rs/canvas";
@@ -142,7 +143,7 @@ export async function produce(j, stage, h) {
   while (muse && j.done < j.total) {
     if (j.pause) return;
     const s = p.shots[j.done];
-    await stage("Muse 原声 · 第 " + (j.done + 1) + " / " + j.total + " 镜");
+
     const req = {
       op: "create",
       token: j.tokens[j.done],
@@ -153,6 +154,8 @@ export async function produce(j, stage, h) {
       brief: p.brief,
       seconds: s.seconds,
     };
+    s.prompt = makePayload(req, "").prompt;
+    await stage("Muse 原声 · 第 " + (j.done + 1) + " / " + j.total + " 镜");
     for (;;) {
       if (j.pause) return;
       const result = await h.video(req);

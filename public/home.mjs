@@ -1,3 +1,4 @@
+import { watchReport } from "./details.mjs";
 import { submit, monitor } from "./tasks.mjs";
 import { matchUI } from "./match.mjs";
 import { labelShots, renderKinetic, templateName } from "./kinetic.mjs";
@@ -54,13 +55,19 @@ function page(id) {
         (k) =>
           '<a class="taskline" href="/#match=' +
           k.slice(12) +
-          '">高相似度 · ' +
+          '">查看剧本与分镜 · ' +
           esc(localStorage[k]) +
           " →</a>",
       )
       .join("");
   }
   window.scrollTo(0, 0);
+}
+function recordLink(id) {
+  const hash = localStorage.getItem("shimu-notes:" + id);
+  return /^#(report|match)=[a-f0-9-]{36}$/.test(hash)
+    ? '<a class="link" href="' + hash + '">查看剧本与分镜 →</a>'
+    : "";
 }
 let libraryRequest = 0;
 async function showWorks() {
@@ -90,7 +97,7 @@ async function showWorks() {
     ([...films.values()]
       .map(
         (f) =>
-          `<div class="record"><video controls playsinline preload="metadata" src="${fileUrl(f.id)}"></video><b>${esc(f.name)}</b><small>${f.created ? "云端 · " + esc(new Date(f.created).toLocaleString()) : esc(f.at)}</small><a href="${fileUrl(f.id)}" download="${esc(f.name)}">下载 MP4</a>${f.ref ? `<a href="${fileUrl(f.ref)}" target="_blank" rel="noopener">查看原片</a>` : ""}</div>`,
+          `<div class="record"><video controls playsinline preload="metadata" src="${fileUrl(f.id)}"></video><b>${esc(f.name)}</b><small>${f.created ? "云端 · " + esc(new Date(f.created).toLocaleString()) : esc(f.at)}</small><a href="${fileUrl(f.id)}" download="${esc(f.name)}">下载 MP4</a>${recordLink(f.id)}${f.ref ? `<a href="${fileUrl(f.ref)}" target="_blank" rel="noopener">查看原片</a>` : ""}</div>`,
       )
       .join("") || (warning ? "" : "还没有成片，先上传一组素材试试。"));
 }
@@ -300,9 +307,11 @@ function resumeBanner() {
 }
 const kinetic = () => ["auto", "slide", "palette"].includes(motion.value);
 function explain() {
+  $("#go").lastChild.textContent =
+    motion.value === "match" ? "拆解参考片" : "一键复刻";
   if (motion.value === "match") {
     $("#scope").textContent =
-      "分析首中尾动作，先替换商品再用 Muse 并行生成。支持 1–60 秒、最多 24 镜。按量计费，原片与商品须有权使用。";
+      "先免费拆镜，再确认生成剧本和换品首帧。检查分镜后才调用 Muse。支持授权视频 1–60 秒、最多 24 镜。";
     return;
   }
   const info = modelChoice.value
@@ -415,7 +424,9 @@ async function loadModels() {
     motion.querySelector('[value="match"]').disabled = !models.length;
     motion.querySelector('[value="muse-video"]').disabled =
       !gateway.enabled && !gateway.plain;
-    if (gateway.defaultVideo && gateway.enabled) {
+    if (models.length) {
+      motion.value = "match";
+    } else if (gateway.defaultVideo && gateway.enabled) {
       motion.value = "muse-video";
     } else {
       const previous = localStorage.getItem("shimu-motion");
@@ -429,6 +440,8 @@ async function loadModels() {
     const saved = localStorage.getItem("shimu-model");
     modelChoice.value =
       saved === null ? models[0] || "" : models.includes(saved) ? saved : "";
+    if (motion.value === "match" && !modelChoice.value)
+      modelChoice.value = models[0];
     explain();
   } catch {
     $("#scope").textContent = "无法读取模型配置，当前仅本机生成。";
@@ -692,6 +705,7 @@ document.addEventListener("click", (e) => {
 });
 
 const refreshJobs = monitor(esc, showWorks);
+watchReport(post, page);
 if (location.hash === "#works") page("works");
 
 const inspectMatch = matchUI({ post, page, esc });

@@ -997,3 +997,125 @@ label[for="motion"] {
   color: #665f7c;
   margin-top: 3px;
 }
+#report,
+.notes {
+  max-width: 900px;
+  margin: 20px auto;
+  overflow-wrap: anywhere;
+}
+#report h2,
+.notes h3,
+.export h3 {
+  margin: 22px 0 9px;
+}
+.notes p,
+.reporthead p {
+  color: #514e65;
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+.notes strong {
+  display: inline-block;
+  color: #252139;
+  min-width: 3em;
+}
+.shotnote {
+  background: white;
+  border: 1px solid var(--line);
+  padding: 18px;
+  border-radius: 17px;
+  margin: 12px 0;
+}
+.shotnote header,
+.shotlinks,
+.inputs {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.shotnote header {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.shotnote small,
+.notes figcaption {
+  color: #706985;
+  font-size: 13px;
+}
+.notes a,
+.export a {
+  color: var(--primary);
+  font-size: 14px;
+}
+.shotbody {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+.shotbody > div {
+  flex: 1;
+  min-width: 0;
+}
+.notes figure {
+  margin: 0;
+  width: min(27%, 145px);
+  text-align: center;
+}
+.notes figure img,
+#match .notes figure img {
+  width: 100%;
+  height: auto;
+  max-height: 230px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.inputs img,
+#match .inputs img {
+  width: 60px;
+  height: 60px;
+  border-radius: 8px;
+  object-fit: contain;
+  background: white;
+}
+.strip {
+  margin: 14px 0;
+  text-align: center;
+}
+.strip img,
+#match .strip img {
+  width: 100%;
+  max-height: 210px;
+  object-fit: contain;
+  height: auto;
+  border-radius: 9px;
+}
+.shotlinks {
+  padding-top: 9px;
+}
+.shotnote summary {
+  padding: 12px 0;
+  cursor: pointer;
+  color: var(--primary);
+}
+.export video {
+  width: 100%;
+  max-height: 480px;
+  background: #15131e;
+  border-radius: 18px;
+}
+#matchGrid:has(.notes) {
+  display: block;
+}
+@media (max-width: 520px) {
+  .shotbody {
+    gap: 10px;
+  }
+  .shotnote {
+    padding: 12px;
+  }
+  .shotnote header {
+    gap: 6px;
+  }
+}
