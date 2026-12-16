@@ -1,3 +1,4 @@
+import { icon } from "./icons.mjs";
 import {
   merge,
   view,
@@ -90,7 +91,11 @@ function stop() {
   voice?.pause();
   document.querySelectorAll("video").forEach((v) => v.pause());
   let b = $('[data-id="play"]');
-  if (b) b.textContent = "▶ 播放";
+  if (b) {
+    b.innerHTML = icon("play");
+    b.title = "播放";
+    b.setAttribute("aria-label", "播放");
+  }
 }
 function change(fn, repaint = true) {
   stop();
@@ -119,7 +124,9 @@ function visual(s, n, ref = false, small = false) {
   }
   if (!f)
     return p.ref
-      ? '<div class="empty">待补画面</div>'
+      ? '<div class="empty">' +
+          tool("clip", "image-plus", "添加新片画面") +
+          "</div>"
       : '<canvas width="360" height="640" data-art="' +
           n +
           '" data-alt="' +
@@ -139,42 +146,101 @@ function visual(s, n, ref = false, small = false) {
     '"></video>'
   );
 }
+let focusView = false,
+  drag = null;
+const tool = (id, glyph, label, style = "", compact = false) =>
+  `<button data-id="${id}" title="${esc(label)}" aria-label="${esc(label)}" class="${style}">${icon(glyph)}${compact ? "" : esc(label)}</button>`;
+const two = (n) => String(n).padStart(2, "0");
+function board(a) {
+  const tick = Math.max(1, Math.ceil(duration() / 8));
+  return `<div class="tracks" style="min-width:${Math.max(530, a.length * 104)}px">
+<div class="ruler">${Array.from({ length: Math.ceil(duration() / tick) }, (_, n) => `<small style="left:${(100 * tick * n) / duration()}%">${time(n * tick).slice(0, 5)}</small>`).join("")}</div>
+<div class="track">${a
+    .map((x, n) => {
+      const v = visual(x, n, mode === "原片拆解", true);
+      const count =
+        x.clip?.kind === "video" || (p.ref && (!x.clip || mode === "原片拆解"))
+          ? 1
+          : Math.max(1, Math.round((x.seconds / duration()) * 16));
+      const out = `<button data-id="s${n}" class="${i === n ? "on" : ""}" style="flex:${x.seconds}" title="${esc(x.title)}"><div class="strip">${v.repeat(count)}</div><b>${two(n + 1)}　${x.seconds}s</b></button>`;
+      return out;
+    })
+    .join(
+      "",
+    )}</div><div class="captions">${a.map((s, n) => `<button data-id="s${n}" style="flex:${s.seconds}" class="${s.line ? "" : "silent"}"><span>${esc(s.line || "无对白")}</span></button>`).join("")}</div>
+<div class="cursor" style="left:${(clock / duration()) * 100}%"></div><input id="seek" aria-label="拖动定位" type="range" min="0" step=".01" max="${duration()}" value="${clock}"></div>`;
+}
 function render() {
   const a = items(),
     s = cur(),
     ready = a.filter((x) => !issues(x, p.drama).length).length;
+  const orig = mode === "原片拆解",
+    both = mode === "改编对照";
   const shared = variants.every((v) => !p.branches[v][i]);
-  app.innerHTML = `<header><div class="row"><i></i><b>拾幕</b><span>${esc(p.name)}</span>${btn("projects", "项目 ▾", "flat")}</div><div class="row"><small class="status">● 本机保存</small>${btn("new", "＋ 导入参考片")}${btn("export", "导出成片 ↗", "primary")}</div></header>
- <div class="toolbar"><div class="nav">${["原片拆解", "改编对照", "故事板"].map((m, n) => btn("mode" + n, "0" + (n + 1) + "  " + m, mode === m ? "on" : "flat")).join("")}${btn("review", "04  复盘", "flat")}</div><div class="row"><small>开头版本</small>${variants.map((v) => btn("v" + v, v, v === k ? "on" : "")).join("")}${btn("undo", "↶ 撤销", "flat")}${btn("redo", "↷", "flat")}</div></div>
- <div class="workspace"><aside><div class="row between"><h2>${mode === "原片拆解" ? "参考段落" : "分镜列表"}</h2><code>${a.length} SHOTS</code></div><div class="list">${a.map((x, n) => '<button class="shot ' + (n === i ? "on" : "") + '" data-id="s' + n + '">' + visual(x, n, false, true) + "<div><small>" + String(n + 1).padStart(2, "0") + " / " + x.seconds + "s</small><strong>" + esc(x.title) + "</strong><small>" + (x.locked ? "已锁定" : !issues(x, p.drama).length ? "已确认" : x.clip ? "待检查" : p.ref ? "待补画面" : "示例分镜") + "</small></div></button>").join("")}</div>
- ${btn("split", "＋ 拆分原片段落", "full") + (i < a.length - 1 ? btn("merge", "与下一段合并", "flat full") : "")}<hr>${btn("brief", p.drama ? "人物与故事设定" : "商品与剧情设定", "full")}<p>${esc(p.brief || "填写目标、场景和已确认事实")}</p></aside>
- <section class="stage"><div class="row"><small>${p.drama ? "纯短剧" : "剧情带货"}　 /　 9 ∶ 16　 /　${mode === "改编对照" ? "原片 ↔ 新片" : mode === "原片拆解" ? "参考片" : "新片预览"}</small></div><div class="views">${(mode === "故事板" ? [false] : mode === "原片拆解" ? [true] : [true, false]).map((ref) => '<div class="screen">' + visual(s, i, ref) + "<em>" + (ref ? (p.ref ? (mode === "原片拆解" ? "原片" : "原片 · 静音") : "参考示意") : s.clip ? "新片 " + k : p.ref ? "占位" : "示例插画 · " + k) + "</em>" + (!ref && s.line ? "<strong>" + esc(s.line) + "</strong>" : "") + "</div>").join("")}</div>
- <div class="row">${btn("play", playing ? "Ⅱ 暂停" : "▶ 播放")}<code id="elapsed">${time(clock)}</code><input aria-label="新片时间" id="seek" type="range" value="${clock}" min="0" step=".01" max="${duration()}"><code>${time(duration())}</code></div></section>
- <article><div class="row between"><h2>镜头 ${String(i + 1).padStart(2, "0")}</h2><small>${shared ? "三版共用" : k + " 版独立"}</small>${btn("lock", s.locked ? "解锁" : "锁定", "flat")}</div>
- <small>原片 ${time(s.start)} — ${time(s.end)}</small>
- ${field("剧情作用", "title", s.title)}${mode !== "故事板" ? field("原片观察 / 口播 / 待验证假设", "source", s.source, true) : ""}
- ${field("新片画面 · Muse 镜头描述", "action", s.action, true)}${field("对白与字幕", "line", s.line)}${field("新片时长（秒）", "seconds", s.seconds)}
- ${!p.drama ? field("商品依据（无商品可填“无”）", "proof", s.proof) : ""}
- <div class="row wrap">${btn("clip", s.clip ? "更换画面" : "＋ 画面")}${btn("voice", s.voice ? "更换配音" : "＋ 配音")}${btn("prompt", "复制提示词", "flat")}</div>
- ${["clip", "voice"].map((m) => (s[m] ? '<div class="row between"><small>' + esc(s[m].name) + " " + (s[m].duration ? time(s[m].duration) : "") + "</small>" + btn("remove" + m, "移除", "flat") + "</div>" : "")).join("")}
- <p>${esc(issues(s, p.drama).join(" · ") || "已通过检查")}</p>
- <div class="row wrap">${btn("approve", s.approved ? "取消确认" : "确认此镜头", s.approved ? "on" : "")}${btn("sync", "同步三版")}</div>
- </article></div>
- <div class="timeline"><div class="row between"><h2>装配时间线　<small>已确认 ${ready} / ${a.length}</small></h2><div class="row">${btn("gpt", "GPT 改编稿")}${btn("srt", "字幕 SRT", "flat")}</div></div>
- <div class="track">${a.map((x, n) => '<button style="flex:' + x.seconds + '" class="' + (i === n ? "on" : "") + '" data-id="s' + n + '">' + esc(x.title) + "<span>" + x.seconds + "s　" + (variants.every((v) => !p.branches[v][n]) ? "共用" : k + " 版") + "</span></button>").join("")}</div><footer>版本 ${k}　 /　 单独修改当前版本，点「同步三版」才会影响其他版本。　${!p.ref ? "示例项目使用插画占位。" : ""}</footer></div>`;
-  document
-    .querySelectorAll("canvas")
-    .forEach((c) => draw(c, +c.dataset.art, c.dataset.alt === "true"));
+  const views = (both ? [true, false] : [orig])
+    .map(
+      (ref) =>
+        `<div class="screen">${visual(s, i, ref)}<em>${ref ? (p.ref ? "原片" : "参考示意") : s.clip ? "新片 " + k : p.ref ? "待补画面" : "示例分镜"}</em>${ref ? "" : "<strong>" + esc(s.line) + "</strong>"}</div>`,
+    )
+    .join("");
+  app.classList.toggle("focus", focusView);
+  app.innerHTML = `<header>
+<div class="brand row"><svg width="32" height="32" viewBox="0 0 32 32" fill="none"><path d="M5 4h12l-6 11H0zM21 4h10L19 28H8z" fill="#b8a4ff"/><path d="M1 19h7l-5 9H1zM26 17l5 11H20z" fill="#eee7ff"/></svg><b>拾幕</b><span>/</span><button class="flat project" data-id="projects"><span>${esc(p.name)}</span>${icon("chevron-down")}</button></div>
+<nav>${["原片拆解", "改编对照", "故事板", "复盘"].map((m, n) => tool(n === 3 ? "review" : "mode" + n, ["scan-line", "columns-2", "clapperboard", "chart-no-axes-column"][n], m, mode === m ? "active" : "")).join("")}</nav>
+<div class="row actions"><small title="已保存到本机">${icon("cloud-check")}</small>${tool("new", "upload", "导入参考片")}${tool("export", "arrow-up-from-line", "导出", "primary")}</div></header>
+<div class="workspace">
+<aside><div class="row between heading"><h2>${orig ? "参考段落" : "镜头列表"} <sup>${two(a.length)}</sup></h2>${tool("brief", "settings-2", "创作设定", "flat", true)}</div>
+<div class="list">${a.map((x, n) => `<button data-id="s${n}" class="shot ${i === n ? "on" : ""}"><div class="thumb">${visual(x, n, orig, true)}<code>${x.seconds}s</code></div><div class="shottext"><small>SHOT ${two(n + 1)} ${x.locked ? icon("lock") : ""}</small><strong>${esc(x.title)}</strong><span class="${x.approved ? "ok" : ""}">${x.approved ? "已确认" : x.clip ? "待检查" : p.ref ? "待补画面" : "示例分镜"}</span></div></button>`).join("")}</div>
+<div class="shelf">${tool("split", "scissors", "拆分")}${i < a.length - 1 ? tool("merge", "combine", "合并") : ""}</div>
+<div class="asideEnd">${tool("gpt", "sparkles", "GPT 改编稿", "tint full")}</div></aside>
+<section class="stage">
+<div class="row between subbar"><span class="row">${icon("monitor-play")}${orig ? "原片预览" : both ? "原片 / 新片" : "成片预览"} <code>9:16</code></span><div class="row"><small>版本</small><div class="variant">${variants.map((v) => btn("v" + v, v, v === k ? "on" : "")).join("")}</div></div></div>
+<div class="views">${views}</div>
+<div class="player"><div><code id="elapsed">${time(clock)}</code> <small>/</small> <code id="total">${time(duration())}</code></div>
+<div class="row">${tool("prev", "skip-back", "上一镜", "flat", true)}${tool("play", playing ? "pause" : "play", playing ? "暂停" : "播放", "round", true)}${tool("next", "skip-forward", "下一镜", "flat", true)}</div>${tool("wide", focusView ? "minimize" : "maximize", focusView ? "恢复面板" : "放大预览", "flat", true)}</div></section>
+<article><div class="heading row between"><h2>${orig ? "拆解笔记" : "镜头编辑"} <sup>${two(i + 1)}</sup></h2>${tool("lock", s.locked ? "lock" : "lock-open", s.locked ? "已锁定" : "锁定", s.locked ? "tint" : "flat")}</div>
+<div class="inspector">
+<div class="row between meta"><small>原片　${time(s.start)} – ${time(s.end)}</small><small id="scope">${shared ? "三版共用" : k + " 版独立"}</small></div>
+<div class="pair">${field("剧情作用", "title", s.title)}${field("时长 (s)", "seconds", s.seconds)}</div>
+${orig || both ? field("原片观察与口播", "source", s.source, true) : ""}
+${
+  orig
+    ? "<p>记下这段发生了什么，哪些冲突和节奏值得保留。</p>" +
+      tool("mode1", "columns-2", "开始改编对照", "primary full")
+    : `
+<div class="prompt">${field("画面描述", "action", s.action, true)}${tool("prompt", "copy", "复制 Muse 提示词", "flat", true)}</div>
+${field("对白与字幕", "line", s.line)}
+${!p.drama ? field("商品依据", "proof", s.proof) : ""}
+<div class="row between fileheading"><h3>镜头素材</h3>${tool("sync", "refresh-cw", "同步三版", "flat")}</div>
+<div class="shelf">${tool("clip", "image-plus", s.clip ? "替换画面" : "添加画面")}${tool("voice", "mic", s.voice ? "替换配音" : "添加配音")}</div>
+${["clip", "voice"].map((m) => (s[m] ? '<div class="row between"><small>' + esc(s[m].name) + " " + (s[m].duration ? time(s[m].duration) : "") + "</small>" + btn("remove" + m, "移除", "flat") + "</div>" : "")).join("")}
+`
+}</div>
+${orig ? "" : `<div class="approve"><p>${esc(issues(s, p.drama).join(" · ") || "已通过检查")}</p>${tool("approve", "check", s.approved ? "取消确认" : "确认此镜头", "full " + (s.approved ? "tint" : ""))}</div>`}</article>
+</div>
+<section class="timeline"><div class="row between"><div class="row"><h2>时间线</h2><small id="count">${ready} / ${a.length} 已确认</small><i></i>${tool("undo", "undo-2", "撤销", "flat", true)}${tool("redo", "redo-2", "重做", "flat", true)}</div><div class="row">${tool("srt", "download", "导出字幕", "flat")}</div></div>
+<div class="rail"><div class="legend"><span>${icon("video")}画面</span><span>${icon("captions")}字幕</span></div><div class="scroller">${board(a)}</div></div></section>`;
+  paint();
   document
     .querySelectorAll("article input,article textarea")
     .forEach((el) => (el.disabled = s.locked));
-  const active = $(".track .on");
-  active?.scrollIntoView({
-    block: "nearest",
-    inline: "nearest",
-    behavior: "instant",
-    container: "nearest",
-  });
+  const selected = $(".shot.on"),
+    list = $(".list");
+  if (list.scrollWidth > list.clientWidth)
+    list.scrollLeft = selected.offsetLeft - 10;
+  if (selected.offsetTop + selected.offsetHeight > list.clientHeight)
+    list.scrollTop = selected.offsetTop - 8;
+  const scroller = $(".scroller"),
+    active = $(".track .on");
+  if (!drag && active.offsetLeft + active.offsetWidth > scroller.clientWidth)
+    scroller.scrollLeft = active.offsetLeft;
+}
+function paint() {
+  document
+    .querySelectorAll("canvas[data-art]")
+    .forEach((c) => draw(c, +c.dataset.art, c.dataset.alt === "true"));
+  const ph = $("#proof");
+  if (ph) ph.placeholder = "填写来源，无商品时填“无”";
 }
 function seek(t) {
   clock = Math.min(duration() - 0.001, Math.max(0, t));
@@ -204,7 +270,14 @@ function seek(t) {
     voice.currentTime = delta;
     if (playing) voice.play().catch(() => {});
   }
+  $(".cursor").style.left = (100 * clock) / duration() + "%";
   $("#seek").value = clock;
+  if (playing) {
+    const sc = $(".scroller"),
+      x = $(".cursor").offsetLeft;
+    if (x < sc.scrollLeft || x > sc.scrollLeft + sc.clientWidth - 10)
+      sc.scrollLeft = Math.max(0, x - 60);
+  }
   $("#elapsed").textContent = time(clock);
 }
 function play() {
@@ -214,7 +287,10 @@ function play() {
   if (clock >= duration() - 0.02) clock = 0;
   const base = performance.now() - clock * 1000;
   seek(clock);
-  $("[data-id=play]").textContent = "Ⅱ 暂停";
+  const b = $("[data-id=play]");
+  b.innerHTML = icon("pause");
+  b.title = "暂停";
+  b.setAttribute("aria-label", "暂停");
   function tick(now) {
     if (!playing) return;
     clock = (now - base) / 1000;
@@ -227,7 +303,14 @@ function play() {
     const ref = $(".screen video[data-ref]");
     if (ref && ref.currentTime >= cur().end) ref.pause();
     $("#elapsed").textContent = time(clock);
+    $(".cursor").style.left = (100 * clock) / duration() + "%";
     $("#seek").value = clock;
+    if (playing) {
+      const sc = $(".scroller"),
+        x = $(".cursor").offsetLeft;
+      if (x < sc.scrollLeft || x > sc.scrollLeft + sc.clientWidth - 10)
+        sc.scrollLeft = Math.max(0, x - 60);
+    }
     frame = requestAnimationFrame(tick);
   }
   frame = requestAnimationFrame(tick);
@@ -253,6 +336,7 @@ function textFile(text, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function openProject(next) {
+  focusView = false;
   projects = [next, ...projects.filter((x) => x.id !== next.id)];
   p = next;
   k = "A";
@@ -269,6 +353,7 @@ async function upload(type) {
   if (!file || file.size > 320 * 1024 ** 2)
     throw Error("请选择不超过 320 MB 的文件");
   const drama = $("#drama")?.checked;
+  const notes = $("#seed")?.value;
   const ext = file.name.split(".").pop().toLowerCase();
   const data = await post(
     "/upload?ext=" +
@@ -277,8 +362,11 @@ async function upload(type) {
     file,
   );
   data.name = file.name;
-  if (type === "ref") openProject(project(data, drama));
-  else {
+  if (type === "ref") {
+    let next = project(data, drama);
+    next.brief = notes || "";
+    openProject(next);
+  } else {
     if ((data.kind === "audio") !== (type === "voice"))
       throw Error("请选择匹配的文件格式");
     change(() => edit(p, k, i, { [type]: data }));
@@ -371,7 +459,19 @@ function showStats() {
 }
 async function act(id) {
   if (id === "play") return play();
+  if (id === "wide") {
+    stop();
+    focusView = !focusView;
+    render();
+    seek(clock);
+    return;
+  }
   stop();
+
+  if (id === "next" || id === "prev")
+    id =
+      "s" +
+      Math.max(0, Math.min(items().length - 1, i + (id === "next" ? 1 : -1)));
   if (/^s\d+$/.test(id)) {
     i = +id.slice(1);
     clock = start();
@@ -379,6 +479,7 @@ async function act(id) {
     return;
   }
   if (/^mode/.test(id)) {
+    focusView = false;
     mode = ["原片拆解", "改编对照", "故事板"][+id.at(-1)];
     clock = start();
     render();
@@ -422,7 +523,7 @@ async function act(id) {
         ref ? "从参考片创作" : id === "clip" ? "选择图片或视频" : "导入配音",
         "<p>" +
           (ref
-            ? "上传有权使用的 1–360 秒视频。本机按画面突变建议切点，剧情和卖点需人工标注。原片不会自动用于新片。"
+            ? "选择有权使用的 1–360 秒视频。先检查切点，再改写剧本。"
             : "仅应用到当前版本。视频从头截取，配音替代视频原声。") +
           '</p><input type="file" id="file" accept="' +
           (ref
@@ -432,7 +533,13 @@ async function act(id) {
               : ".mp3,.wav,.m4a") +
           '">' +
           (ref
-            ? '<label><input type="checkbox" id="drama"> 纯短剧模式（默认剧情带货）</label>'
+            ? field(
+                "新片目标 · 商品、角色和已确认卖点（可选）",
+                "seed",
+                "",
+                true,
+              ) +
+              '<label><input type="checkbox" id="drama"> 纯短剧模式（默认剧情带货）</label>'
             : "") +
           btn(
             "up" + (ref ? "ref" : id),
@@ -694,20 +801,30 @@ app.addEventListener("change", (e) => {
       });
       clock = start();
     }, false);
-    const active = document.activeElement;
-    if (!active?.closest("article") || active === el) {
-      const a = cur();
-      $(".shot.on strong").textContent = a.title;
-      $(".track .on").firstChild.textContent = a.title;
-      $("article p").textContent =
+    const a = cur();
+    $(".shot.on strong").textContent = a.title;
+    const flag = $(".shot.on .shottext span");
+    flag.classList.remove("ok");
+    flag.textContent = a.clip ? "待检查" : p.ref ? "待补画面" : "示例分镜";
+
+    $(".shot.on code").textContent = a.seconds + "s";
+    $(".scroller").innerHTML = board(items());
+    paint();
+    $("#scope").textContent = k + " 版独立";
+    if ($(".approve p")) {
+      $(".approve p").textContent =
         issues(a, p.drama).join(" · ") || "已通过检查";
-      $("[data-id=approve]").textContent = "确认此镜头";
-      $("#seek").max = duration();
-      $(".stage .row:last-child code:last-child").textContent =
-        time(duration());
-      const line = $(".screen:last-child strong");
-      if (line) line.textContent = a.line;
+      $("[data-id=approve]").innerHTML = icon("check") + "确认此镜头";
     }
+    $("#count").textContent =
+      items().filter((x) => !issues(x, p.drama).length).length +
+      " / " +
+      items().length +
+      " 已确认";
+    $("#total").textContent = time(duration());
+    $("#elapsed").textContent = time(clock);
+    const line = $(".screen:last-child strong");
+    if (line) line.textContent = a.line;
   } catch (e) {
     notify(e.message);
     el.value = cur()[el.id];
@@ -718,6 +835,46 @@ app.addEventListener("input", (e) => {
     stop();
     seek(+e.target.value);
   }
+});
+document.addEventListener("keydown", (e) => {
+  if (
+    busy ||
+    dialog.open ||
+    e.target.closest("textarea,input,select,[contenteditable]")
+  )
+    return;
+  if (e.key === "Escape" && focusView) act("wide");
+  if (e.code === "Space" && !e.target.closest("button")) {
+    e.preventDefault();
+    play();
+  }
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    e.preventDefault();
+    act(e.key === "ArrowRight" ? "next" : "prev");
+  }
+});
+app.addEventListener("pointerdown", (e) => {
+  if (e.target.id !== "seek") return;
+  e.preventDefault();
+  const box = e.target.getBoundingClientRect();
+  drag = {
+    left: box.left,
+    width: box.width,
+    scroll: $(".scroller").scrollLeft,
+  };
+  app.setPointerCapture(e.pointerId);
+  stop();
+  dragTo(e.clientX);
+});
+function dragTo(x) {
+  seek(((x - drag.left) / drag.width) * duration());
+  $(".scroller").scrollLeft = drag.scroll;
+}
+app.addEventListener("pointermove", (e) => {
+  if (drag) dragTo(e.clientX);
+});
+app.addEventListener("lostpointercapture", () => {
+  drag = null;
 });
 save();
 render();

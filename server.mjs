@@ -252,7 +252,7 @@ http
       const name = path === "/" ? "index.html" : path.slice(1);
       const f = path.startsWith("/media/")
         ? media(path.slice(7))
-        : /^[a-z]+\.(html|mjs|css)$/.test(name)
+        : /^[a-z]+\.(html|mjs|css|png)$/.test(name)
           ? "public/" + name
           : null;
       check(f, "不存在");
