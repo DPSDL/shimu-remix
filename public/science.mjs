@@ -269,6 +269,13 @@ function show(j) {
       image.loading = "lazy";
       image.alt = p.cue;
       image.src = a.href;
+      if (j.clean?.[i]) {
+        const raw = el(card, "a", "查看无字底图 ↗");
+        raw.href = media(j.clean[i]);
+        raw.rel = "noopener noreferrer";
+        raw.target = "_blank";
+        raw.style.display = "block";
+      }
     }
     el(card, "small", p.phase + "　" + time(p.from) + "–" + time(p.to) + " 秒");
     el(card, "b", String(i + 1).padStart(2, "0") + "　" + p.cue);
@@ -331,6 +338,19 @@ async function refresh() {
       const j = list.shift();
       try {
         const result = await request({ op: "status", id: j.id });
+        if (!j.photo && result.photo && result.id === j.id) {
+          try {
+            localStorage.setItem(
+              prefix + j.id,
+              JSON.stringify({
+                name: result.info?.name || j.name,
+                created: result.created,
+                photo: result.photo,
+                model: result.model,
+              }),
+            );
+          } catch {}
+        }
         Object.assign(j, result);
         j.error = result.error;
       } catch (e) {

@@ -4,7 +4,13 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { direct, focus, assertFocus, pinProduct } from "../staging.mjs";
+import {
+  frameBox,
+  direct,
+  focus,
+  assertFocus,
+  storyboardCard,
+} from "../staging.mjs";
 import { beats, writeOrbit } from "../orbit.mjs";
 const info = focus({
   name: "薄荷牙膏",
@@ -77,13 +83,19 @@ test("同一商品在不同背景的竖屏上固定展示，左上区域保留",
   for (const bg of ["#000", "#fff"]) {
     const pic = join(dir, "scene.jpg");
     await fill(pic, bg);
-    await pinProduct(product, pic);
+    await storyboardCard(
+      { panels: beats, dialogue: [{ shot: 1, role: "阿禾", line: "问题" }] },
+      10,
+      pic,
+      product,
+      pic,
+    );
     const c = createCanvas(432, 768),
       ctx = c.getContext("2d");
     ctx.drawImage(await loadImage(pic), 0, 0);
     const px = (x, y) => ctx.getImageData(x, y, 1, 1).data;
     assert.ok(px(352, 659)[0] > 235 && px(352, 659)[1] < 20);
-    assert.equal(px(50, 50)[0] > 100, bg === "#fff");
+    assert.equal(px(50, 350)[0] > 100, bg === "#fff");
   }
 });
 
@@ -97,4 +109,23 @@ test("起泡时序与破裂相邻，清洁力和泡膜稳定性的依据均传�
     .join(" ");
   assert.match(evidence, /last longer/);
   assert.match(evidence, /thorough cleaning/);
+});
+
+test("横向双人和竖向特写均保持源图比例，不截断任一边", () => {
+  for (const [w, h] of [
+    [1448, 1086],
+    [941, 1672],
+    [1024, 1536],
+    [1024, 1024],
+    [300, 1080],
+  ]) {
+    const box = frameBox(w, h);
+    assert.ok(Math.abs(box.width / box.height - w / h) < 0.0001);
+    assert.ok(
+      box.x >= 0 &&
+        box.y >= 0 &&
+        box.x + box.width <= 432.01 &&
+        box.y + box.height <= 768.01,
+    );
+  }
 });

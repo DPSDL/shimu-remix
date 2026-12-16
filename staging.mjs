@@ -1,4 +1,4 @@
-import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { createCanvas, loadImage, GlobalFonts } from "@napi-rs/canvas";
 import { writeFile, rename } from "node:fs/promises";
 export const toothpaste = (name) =>
   /牙膏|toothpaste/i.test(name) && !/牙膏架|牙膏挤压|牙膏盒|牙膏夹/.test(name);
@@ -257,11 +257,7 @@ export function assertFocus(plan, info) {
   }
 }
 // Composite the actual upload after splitting, so the model never redraws or moves the label.
-export async function pinProduct(photo, path) {
-  const [raw, pack] = await Promise.all([loadImage(path), loadImage(photo)]);
-  const canvas = createCanvas(432, 768),
-    ctx = canvas.getContext("2d");
-  ctx.drawImage(raw, 0, 0, 432, 768);
+function badge(ctx, pack) {
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
   ctx.roundRect(286, 566, 132, 186, 19);
@@ -277,6 +273,88 @@ export async function pinProduct(photo, path) {
   ctx.strokeStyle = "#b6e2da";
   ctx.lineWidth = 2;
   ctx.stroke();
+}
+if (process.platform === "linux")
+  GlobalFonts.registerFromPath(
+    "/usr/share/fonts/google-noto-cjk/NotoSansCJKsc-Regular.otf",
+    "OrbitCN",
+  );
+export function frameBox(w, h) {
+  const ratio = w / h;
+  // A card has room for a landscape two-shot without cutting off either face.
+  const height = Math.min(768, 432 / ratio),
+    width = height * ratio;
+  return {
+    width,
+    height,
+    x: (432 - width) / 2,
+    y: Math.max(0, Math.min((768 - height) * 0.36, 540 - height)),
+  };
+}
+export async function storyboardCard(play, i, src, photo, path) {
+  const panel = play.panels[i],
+    line = play.dialogue.findLast((t) => t.shot <= i + 1);
+  const img = await loadImage(src),
+    canvas = createCanvas(432, 768),
+    ctx = canvas.getContext("2d");
+  const { width, height, x, y } = frameBox(img.width, img.height);
+  const font = '"OrbitCN","PingFang SC",sans-serif';
+  ctx.fillStyle = "#102228";
+  ctx.fillRect(0, 0, 432, 768);
+  ctx.drawImage(img, x, y, width, height);
+  const shade = (from, to) => {
+    const g = ctx.createLinearGradient(0, from, 0, to);
+    g.addColorStop(0, "rgba(9,25,30,0)");
+    g.addColorStop(1, "rgba(9,25,30,0.98)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, Math.min(from, to), 432, Math.abs(to - from));
+  };
+  if (y < 70) shade(110, 0);
+  if (y + height > 530) {
+    shade(478, 638);
+    ctx.fillStyle = "rgba(9,25,30,0.98)";
+    ctx.fillRect(0, 638, 432, 130);
+  }
+  ctx.fillStyle = "#90efd5";
+  ctx.font = "bold 15px " + font;
+  ctx.fillText("拾幕    /    " + panel.phase, 22, 35);
+  ctx.textAlign = "right";
+  ctx.fillText(String(i + 1).padStart(2, "0") + "   /   22", 410, 35);
+  ctx.textAlign = "left";
+  if (y > 110) {
+    ctx.font = "bold 26px " + font;
+    ctx.fillStyle = "#fff";
+    ctx.fillText(panel.cue, 22, 87, 388);
+  }
+  const color = line.role === "阿禾" ? "#ffd788" : "#99eed6";
+  ctx.fillStyle = color;
+  ctx.fillRect(23, 568, 3, 17);
+  ctx.font = "bold 16px " + font;
+  ctx.fillText(line.role, 35, 582);
+  ctx.font = "14px " + font;
+  ctx.fillStyle = "#c2d3d4";
+  ctx.fillText(
+    (panel.from / 30).toFixed(2) + " – " + (panel.to / 30).toFixed(2) + " s",
+    113,
+    582,
+  );
+  ctx.font = "bold 22px " + font;
+  ctx.fillStyle = "white";
+  let row = "",
+    rows = [];
+  for (const c of line.line) {
+    if (
+      ctx.measureText(row + c).width > (i < 10 ? 376 : 234) &&
+      !/[。，？！、：]/.test(c)
+    ) {
+      rows.push(row);
+      row = "";
+    }
+    row += c;
+  }
+  rows.push(row);
+  rows.forEach((r, k) => ctx.fillText(r, 22, 624 + k * 31, i < 10 ? 388 : 248));
+  if (i >= 10) badge(ctx, await loadImage(photo));
   await writeFile(path + ".part", await canvas.encode("jpeg", 96));
   await rename(path + ".part", path);
 }
