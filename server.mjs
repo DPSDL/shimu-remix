@@ -1,3 +1,4 @@
+import { film } from "./film.mjs";
 import { videoTask, museConfig } from "./muse.mjs";
 import { adapt, modelList, batchScripts, researchPhoto } from "./ai.mjs";
 import { readFile } from "node:fs/promises";
@@ -128,14 +129,17 @@ async function upload(req, url) {
 }
 let rendering = false;
 async function render(req) {
+  let buf = [];
+  for await (const part of req) buf.push(part);
+  return assemble(JSON.parse(Buffer.concat(buf)));
+}
+async function assemble(shots, exact = false) {
   check(!rendering, "已有导出任务，请稍后再试");
   rendering = true;
   const dir = ".data/" + randomUUID();
   try {
     await mkdir(dir);
-    let buf = [];
-    for await (const part of req) buf.push(part);
-    const shots = JSON.parse(Buffer.concat(buf));
+
     check(Array.isArray(shots) && shots.length && shots.length <= 100);
     let list = "",
       total = 0;
@@ -172,7 +176,7 @@ async function render(req) {
         audio = layer + 1;
       }
       const filter = clip
-        ? "[0:v]scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,tpad=stop_mode=clone:stop_duration=0.1[bg];[bg][1:v]overlay=shortest=1[v]"
+        ? "[0:v]scale=720:1280:force_original_aspect_ratio=decrease:out_range=tv,format=yuv420p,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,tpad=stop_mode=clone:stop_duration=0.1[bg];[bg][1:v]overlay=shortest=1[v]"
         : "[0:v]fps=25[v]";
       args.push(
         "-filter_complex",
@@ -192,15 +196,15 @@ async function render(req) {
         "-pix_fmt",
         "yuv420p",
         "-c:a",
-        "aac",
+        exact ? "pcm_s16le" : "aac",
         "-ar",
         "48000",
         "-ac",
         "2",
-        dir + "/" + i + ".mp4",
+        dir + "/" + i + (exact ? ".mov" : ".mp4"),
       );
       await run("ffmpeg", args);
-      list += "file " + i + ".mp4\n";
+      list += "file " + i + (exact ? ".mov\n" : ".mp4\n");
     }
     await writeFile(dir + "/list", list);
     await run("ffmpeg", [
@@ -214,6 +218,7 @@ async function render(req) {
       dir + "/list",
       "-c",
       "copy",
+      ...(exact ? ["-c:a", "aac", "-b:a", "160k", "-t", "30"] : []),
       "-movflags",
       "+faststart",
       dir + "/out.mp4",
@@ -255,7 +260,7 @@ async function frame(id, t) {
     await rm(dest, { force: true });
   }
 }
-async function normalize(temp, seconds) {
+async function normalize(temp, seconds, episode = false) {
   const meta = await probe(temp);
   const actual = Number(meta.format.duration);
   check(
@@ -265,11 +270,13 @@ async function normalize(temp, seconds) {
     "Muse 返回文件无有效视频流",
   );
   const id = randomUUID() + ".mp4";
-  const stretch = Math.max(1, seconds / actual);
+  const skip = episode ? Math.min(0.42, actual * 0.08) : 0;
+  const stretch = Math.max(1, seconds / (actual - skip));
   try {
     await run("ffmpeg", [
       "-loglevel",
       "error",
+      ...(skip ? ["-ss", String(skip)] : []),
       ...input(temp),
       "-an",
       "-vf",
@@ -360,6 +367,21 @@ http
             (path === "/upload" ? 320 : 40) * 1024 ** 2,
           "上传文件过大",
         );
+        if (path === "/film") {
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const task = await film(JSON.parse(Buffer.concat(chunks)), {
+            media,
+            probe,
+            run,
+            frame,
+            normalize,
+            render: assemble,
+          });
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(task));
+          return;
+        }
         if (path === "/muse") {
           const task = await muse(req);
           res.setHeader("Content-Type", "application/json");

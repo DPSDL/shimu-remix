@@ -26,7 +26,9 @@
       <div class="title">
         <div>
           <h1>一个商品，<span>多版剧本</span></h1>
-          <p>先比较开头和故事走向，选好再精修。这里不生成视频。</p>
+          <p>
+            先比较开头和故事走向，选好再精修。外星人栏目可逐镜生成配音视频。
+          </p>
         </div>
         <button id="example" class="secondary">查看四模型同题试写 ↗</button>
       </div>
@@ -41,7 +43,9 @@
                 <option value="alien">外星人科普带货 · 30 秒</option>
               </select></label
             >
-            <button type="button" id="demo">查看外星人带货样稿 ↗</button>
+            <a class="sampleFilm" href="/batch.html?scene=cafe"
+              >体验耳机导演版 · 8 镜成片 ↗</a
+            ><button type="button" id="demo">查看外星人带货样稿 ↗</button>
             <div id="autoInfo" hidden>
               选图或拖入后自动开始，按量计费。将商品缩略图发给
               OpenAI，联网检索、逐页复核，最多写 3 条外星人短剧。
@@ -128,6 +132,7 @@
         </form>
         <section class="board">
           <div id="status" role="status" hidden></div>
+          <section id="film" class="card" hidden></section>
           <div id="poster" hidden>
             <span>外星人科普带货　/　30 秒</span>
             <h2>地球小事调查局</h2>

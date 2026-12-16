@@ -1,3 +1,5 @@
+import { prepare, restore } from "./film.mjs";
+import { cafe } from "./cafe.mjs";
 import { cast, timing, stages, example } from "./alien.mjs";
 import episode from "./episode.mjs";
 import { angles, beats, review, markdown } from "./outline.mjs";
@@ -209,6 +211,10 @@ function evidence(topic) {
 }
 function draw() {
   const alien = batch?.spec.scene === "alien";
+  $("#poster").classList.toggle(
+    "directed",
+    batch?.scripts?.[0]?.board === "cafe",
+  );
   $("#poster").hidden = !alien && !(!batch && automatic());
   $("#replace").hidden = !batch;
   if (!batch && automatic()) {
@@ -258,7 +264,7 @@ function draw() {
               .join("") +
             "</div>"
           : "";
-        return `<div class="card" data-n="${i}"><div class="cardTop"><label><input type="checkbox" data-select ${s.selected ? "checked" : ""}>${esc(s.title)}</label><b>${esc(s.angle)}</b></div><small>${esc(s.model)}</small><p>${esc(s.idea)}</p>${evidence(s.topic)}${reading}<div class="hook" ${alien ? "hidden" : ""}>前 3 秒　${esc(s.shots[0].line || s.shots[0].action)}</div><div class="check">${warnings(s)}</div><details><summary>查看并编辑 ${s.shots.length} 个分镜</summary>${edits}</details><div class="tools"><button data-rewrite>单条精修</button>${s.previous ? "<button data-undo>恢复上一稿</button>" : ""}</div></div>`;
+        return `<div class="card" data-n="${i}"><div class="cardTop"><label><input type="checkbox" data-select ${s.selected ? "checked" : ""}>${esc(s.title)}</label><b>${esc(s.angle)}</b></div><small>${esc(s.model)}</small><p>${esc(s.idea)}</p>${evidence(s.topic)}${reading}<div class="hook" ${alien ? "hidden" : ""}>前 3 秒　${esc(s.shots[0].line || s.shots[0].action)}</div><div class="check">${warnings(s)}</div><details><summary>查看并编辑 ${s.shots.length} 个分镜</summary>${edits}</details><div class="tools">${alien ? "<button data-film>制作 30 秒配音视频</button>" : ""}<button data-rewrite>单条精修</button>${s.previous ? "<button data-undo>恢复上一稿</button>" : ""}</div></div>`;
       })
       .join("");
   $("#all").onclick = () => {
@@ -404,6 +410,10 @@ $("#drafts").onclick = (e) => {
   if (!card) return;
   const i = +card.dataset.n,
     s = batch.scripts[i];
+  if (e.target.hasAttribute("data-film"))
+    return prepare(structuredClone(s), { ...batch.spec }, show, dialog).catch(
+      (e) => say(e.message),
+    );
   if (e.target.hasAttribute("data-undo")) {
     batch.scripts[i] = { ...s.previous, selected: s.selected };
     save();
@@ -436,6 +446,7 @@ $("#drafts").onclick = (e) => {
       const data = await post("/scripts", JSON.stringify(spec));
       batch.scripts[i] = {
         ...data.scripts[0],
+        board: s.board,
         topic: s.topic,
         model: data.model,
         selected: s.selected,
@@ -510,12 +521,19 @@ try {
   models = (await (await fetch("/models")).json()).models;
   for (const m of models) $("#model").add(new Option(m, m));
   const page = new URLSearchParams(location.search).get("scene");
-  if (page === "auto") {
+  if (page === "cafe") {
+    load({
+      ...structuredClone(cafe),
+      id: crypto.randomUUID(),
+      date: "耳机导演版",
+    });
+  } else if (page === "auto") {
     load(null);
     $("#scene").value = "auto";
     $("#scene").onchange();
   } else if (page === "alien") demo();
   else load(saved()[0] || null);
+  restore();
   if (!models.length) say("未配置 OpenAI，仍可查看同题样稿。");
 } catch {
   say("加载失败，请检查本机服务和浏览器存储。");

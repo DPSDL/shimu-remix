@@ -465,3 +465,30 @@ export async function researchPhoto(photo, extract) {
     topics: verified(results),
   };
 }
+
+export async function speech(line, male) {
+  const { apiKey } = settings();
+  if (!apiKey) throw Error("未配置配音密钥");
+  const response = await fetch("https://api.openai.com/v1/audio/speech", {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(90000),
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + apiKey,
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini-tts",
+      voice: male ? "ash" : "coral",
+      response_format: "wav",
+      input: line,
+      instructions:
+        "只说给定台词。标准中国大陆普通话，正常略快，清晰利落，朋友聊天，不拖尾，不用播音腔。" +
+        (male
+          ? "男声，幽默认真的外星科学家，略带惊奇。"
+          : "年轻女店主，生活化，轻快有表情。"),
+    }),
+  });
+  if (!response.ok) throw Error("配音服务返回 " + response.status);
+  return Buffer.from(await response.arrayBuffer());
+}

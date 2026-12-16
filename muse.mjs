@@ -47,7 +47,7 @@ export function mediaUrl(base, path) {
     throw Error("Muse 返回的媒体地址不在配置的媒体目录内");
   return url;
 }
-export function makePayload({ action, brief, seconds }, image) {
+export function makePayload({ action, brief, seconds, scene }, image) {
   if (
     typeof action !== "string" ||
     !action.trim() ||
@@ -65,9 +65,11 @@ export function makePayload({ action, brief, seconds }, image) {
     duration: Math.max(5, Math.ceil(seconds)),
     image,
     prompt: [
-      "请根据附图生成竖屏 9:16 电商短剧实拍风格视频，一个连续镜头。商品外观、颜色、形状、标识与参考图保持一致，不增添文字或字幕。主要动作在前" +
-        seconds +
-        "秒内完成。",
+      scene
+        ? "严格用附图作第一帧。竖屏 9:16 写实电影单镜头，保持身份、服装、背景和物品一致，细微自然连续运动，禁止切换场景、添加字幕和文字。"
+        : "请根据附图生成竖屏 9:16 电商短剧实拍风格视频，一个连续镜头。商品外观、颜色、形状、标识与参考图保持一致，不增添文字或字幕。主要动作在前" +
+          seconds +
+          "秒内完成。",
       brief,
       action,
     ].join("\n"),
@@ -157,7 +159,8 @@ export async function videoTask(input, helpers) {
       if (e.code !== "ENOENT") throw Error("任务记录无法读取");
     }
     if (state?.clip) return { status: "succeeded", clip: state.clip };
-    if (state?.failed) return { status: "failed", id: state.id };
+    if (state?.failed)
+      return { status: "failed", id: state.id, limit: state.limit };
     if (!state) {
       if (op !== "create") throw Error("未找到本机任务记录");
       const jpg = await helpers.picture(input.image);
@@ -179,9 +182,10 @@ export async function videoTask(input, helpers) {
         task.status,
       )
     ) {
+      state.limit = /daily video generation limit/i.test(task.error || "");
       state.failed = "Muse 任务 " + state.id + " 未成功，请在网关查看原因";
       await persist(state);
-      return { status: "failed", id: state.id };
+      return { status: "failed", id: state.id, limit: state.limit };
     }
     if (!["succeeded", "completed", "success"].includes(task.status))
       return { status: "pending", id: state.id };

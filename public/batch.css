@@ -428,3 +428,96 @@ dialog {
 [hidden] {
   display: none !important;
 }
+#film video {
+  display: block;
+  width: min(310px, 100%);
+  border-radius: 16px;
+  margin: 18px auto;
+}
+#film progress,
+.boards {
+  width: 100%;
+  accent-color: #6843ec;
+  border-radius: 14px;
+}
+.boards {
+  max-height: 330px;
+  object-fit: contain;
+  background: #122822;
+}
+.takes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
+  gap: 7px;
+  margin: 14px 0;
+}
+.takes span {
+  background: #ebf5f3;
+  color: #145245;
+  font-size: 13px;
+  padding: 10px;
+  border-radius: 10px;
+  line-height: 1.9;
+}
+.card .tools [data-film] {
+  color: #fff;
+  background: #5d38d5;
+  border-radius: 10px;
+  padding: 10px 18px;
+}
+.sampleFilm {
+  display: block;
+  font-size: 14px;
+  color: #5438bf;
+  margin-top: 15px;
+}
+#poster.directed {
+  background:
+    linear-gradient(90deg, #102324 0%, #102324ed 25%, #10232400 65%),
+    url(/cafe.png) right 10% / 85% auto no-repeat #102324;
+}
+.references {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  max-width: 380px;
+  margin: auto;
+}
+.references span {
+  background: url(/cafe.png) 0 0 /400% 200%;
+  aspect-ratio: 9/16;
+  border-radius: 7px;
+}
+#produce {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 0 0 5px white;
+}
+.verify {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.verify button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  background: #f7f6fc;
+  padding: 8px;
+  border-radius: 12px;
+}
+.verify img {
+  width: 52px;
+  height: 88px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+#film .compact {
+  margin-right: 10px;
+  margin-top: 12px;
+}
