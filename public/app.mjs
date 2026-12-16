@@ -43,6 +43,11 @@ const time = (t) =>
 let projects = JSON.parse(localStorage.getItem("remix1") || "null") || [
   project(),
 ];
+const requested = new URLSearchParams(location.search).get("project");
+if (requested)
+  projects.sort(
+    (a, b) => Number(b.id === requested) - Number(a.id === requested),
+  );
 let p = projects[0],
   k = "A",
   i = 0,
@@ -65,6 +70,8 @@ const items = () => view(p, k),
       .reduce((a, b) => a + b.seconds, 0);
 function save() {
   projects[0] = p;
+  const stored = JSON.parse(localStorage.getItem("remix1") || "[]");
+  projects = [p, ...stored.filter((x) => x.id !== p.id)];
   localStorage.setItem("remix1", JSON.stringify(projects));
 }
 function notify(msg) {
@@ -185,7 +192,7 @@ function render() {
     .join("");
   app.classList.toggle("focus", focusView);
   app.innerHTML = `<header>
-<div class="brand row"><svg width="32" height="32" viewBox="0 0 32 32" fill="none"><path d="M5 4h12l-6 11H0zM21 4h10L19 28H8z" fill="#b8a4ff"/><path d="M1 19h7l-5 9H1zM26 17l5 11H20z" fill="#eee7ff"/></svg><b>拾幕</b><span>/</span><button class="flat project" data-id="projects"><span>${esc(p.name)}</span>${icon("chevron-down")}</button></div>
+<div class="brand row"><a href="/" class="row" style="color:inherit;text-decoration:none" title="返回爆款复刻"><svg width="32" height="32" viewBox="0 0 32 32" fill="none"><path d="M5 4h12l-6 11H0zM21 4h10L19 28H8z" fill="#b8a4ff"/><path d="M1 19h7l-5 9H1zM26 17l5 11H20z" fill="#eee7ff"/></svg><b>拾幕</b></a><span>/</span><button class="flat project" data-id="projects"><span>${esc(p.name)}</span>${icon("chevron-down")}</button></div>
 <nav>${["原片拆解", "改编对照", "故事板", "复盘"].map((m, n) => tool(n === 3 ? "review" : "mode" + n, ["scan-line", "columns-2", "clapperboard", "chart-no-axes-column"][n], m, mode === m ? "active" : "")).join("")}</nav>
 <div class="row actions"><small title="已保存到本机">${icon("cloud-check")}</small>${tool("new", "upload", "导入参考片")}${tool("export", "arrow-up-from-line", "导出", "primary")}</div></header>
 <div class="workspace">

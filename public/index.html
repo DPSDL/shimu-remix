@@ -3,13 +3,136 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>拾幕 · 复刻工作台</title>
-    <link rel="stylesheet" href="style.css" />
+    <title>拾幕 · 爆款复刻</title>
+    <link rel="stylesheet" href="home.css" />
   </head>
   <body>
-    <div id="app"></div>
-    <dialog></dialog>
-    <output hidden></output>
-    <script type="module" src="app.mjs"></script>
+    <header>
+      <nav>
+        <a href="/" class="brand" aria-label="拾幕首页"
+          ><svg width="33" height="33" viewBox="0 0 32 32">
+            <path d="M5 4h12l-6 11H0zM21 4h10L19 28H8z" fill="#6843ec" />
+            <path d="M1 19h7l-5 9H1zM26 17l5 11H20z" fill="#a78bff" /></svg
+          >拾幕</a
+        >
+        <button class="tab active" data-page="create">爆款复刻</button
+        ><button class="tab" data-page="works">我的作品</button>
+        <a class="studio" href="/studio.html"
+          ><i data-icon="clapperboard"></i>精修工作台</a
+        >
+      </nav>
+    </header>
+    <main>
+      <section id="create">
+        <div class="hero">
+          <h1>
+            爆款视频<span
+              >复刻<svg viewBox="0 0 120 16">
+                <path
+                  d="M4 11Q60 -2 116 8M21 14Q79 6 104 12"
+                  stroke="#9977fc"
+                  stroke-width="4"
+                  fill="none"
+                  stroke-linecap="round"
+                /></svg
+            ></span>
+          </h1>
+          <p>上传参考视频和商品图，沿用原片节奏，生成你的商品短片</p>
+        </div>
+        <form id="maker">
+          <div class="pair">
+            <div class="slot" id="refslot">
+              <div class="slotTitle">
+                <b>01</b>参考视频 <small>上传 1 条</small>
+              </div>
+              <input id="ref" type="file" accept=".mp4,.mov,.webm" hidden />
+              <button class="drop" type="button" data-for="ref">
+                <span class="posters"
+                  ><span class="poster left photo a0"></span
+                  ><span class="poster right photo a1"></span
+                  ><span class="poster mid photo rain"
+                    ><i data-icon="play"></i></span
+                ></span>
+                <strong><i data-icon="upload"></i>上传爆款视频</strong
+                ><small>可拖入 MP4、MOV、WebM · 1–360 秒</small>
+              </button>
+              <div class="selection" hidden></div>
+            </div>
+            <div class="joint"><i data-icon="plus"></i></div>
+            <div class="slot" id="goodsslot">
+              <div class="slotTitle">
+                <b>02</b>我的商品 <small>同款 1–8 张</small>
+              </div>
+              <input
+                id="goods"
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp"
+                multiple
+                hidden
+              />
+              <button class="drop" type="button" data-for="goods">
+                <span class="posters products"
+                  ><span class="poster left photo b0"></span
+                  ><span class="poster right photo b2"></span
+                  ><span class="poster mid photo b1"></span
+                ></span>
+                <strong><i data-icon="image-plus"></i>上传商品图</strong
+                ><small>可拖入 JPG、PNG、WebP · 建议多角度</small>
+              </button>
+              <div class="selection" hidden></div>
+            </div>
+          </div>
+          <details>
+            <summary>
+              <i data-icon="pen-line"></i> 商品名称与卖点
+              <small>选填，填写后用于字幕改编</small
+              ><i data-icon="chevron-down"></i>
+            </summary>
+            <div class="facts">
+              <input
+                id="product"
+                placeholder="商品名称"
+                aria-label="商品名称"
+                maxlength="24"
+              /><input
+                id="claims"
+                aria-label="已确认的卖点"
+                placeholder="已确认的卖点，用逗号分隔"
+                maxlength="120"
+              />
+            </div>
+          </details>
+          <div class="bottom">
+            <div>
+              <b>原片节奏　/　9:16 竖屏</b
+              ><small>本机自动拆镜、编排商品图和字幕，生成无声 MP4 样片</small>
+            </div>
+            <button id="go" class="primary" type="submit">
+              <i data-icon="sparkles"></i>一键复刻
+            </button>
+          </div>
+          <div role="alert" id="error" hidden></div>
+        </form>
+        <section class="examples">
+          <div class="sectionTitle">
+            <h2>试试这些案例</h2>
+            <small>选择一组示例，体验完整流程</small>
+          </div>
+          <div id="samples"></div>
+        </section>
+      </section>
+      <section id="works" hidden>
+        <h2>我的作品</h2>
+        <p>保存在本机的样片和精修记录</p>
+        <div id="library"></div>
+      </section>
+      <section id="result" hidden></section>
+    </main>
+    <dialog id="progress" aria-labelledby="task">
+      <h2 id="task">正在复刻</h2>
+      <ol></ol>
+      <p>本机处理期间请保持页面打开</p>
+    </dialog>
+    <script type="module" src="home.mjs"></script>
   </body>
 </html>
