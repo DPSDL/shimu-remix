@@ -104,10 +104,13 @@
           </details>
           <div class="bottom">
             <div>
-              <b>原片节奏　/　9:16 竖屏</b
-              ><small>本机自动拆镜、编排商品图和字幕，生成无声 MP4 样片</small>
+              <label for="model">剧本模型</label>
+              <select id="model" disabled>
+                <option value="">本机模板</option>
+              </select>
+              <small id="scope">正在读取配置</small>
             </div>
-            <button id="go" class="primary" type="submit">
+            <button disabled id="go" class="primary" type="submit">
               <i data-icon="sparkles"></i>一键复刻
             </button>
           </div>

@@ -259,10 +259,42 @@ async function job(fn) {
   }
 }
 $("#progress").oncancel = (e) => e.preventDefault();
+const modelChoice = $("#model");
+function explain() {
+  $("#scope").textContent = modelChoice.value
+    ? "关键帧、商品缩略图与文案发送至 OpenAI，按量计费。输出无声图文样片。"
+    : "仅本机编排商品图和字幕，不调用 GPT。";
+}
+async function loadModels() {
+  try {
+    const { models } = await (await fetch("/models")).json();
+    for (const model of models) modelChoice.add(new Option(model, model));
+    const saved = localStorage.getItem("shimu-model");
+    modelChoice.value =
+      saved === null ? models[0] || "" : models.includes(saved) ? saved : "";
+    explain();
+    if (!models.length)
+      $("#scope").textContent =
+        "当前仅用本机模板。如需 GPT，请配置服务器 .env。";
+  } catch {
+    $("#scope").textContent = "无法读取模型配置，当前仅本机生成。";
+  } finally {
+    modelChoice.disabled = false;
+    $("#go").disabled = false;
+  }
+}
+modelChoice.onchange = () => {
+  localStorage.setItem("shimu-model", modelChoice.value);
+  explain();
+};
+loadModels();
 async function make() {
+  const model = modelChoice.value;
   const steps = [
     "拆解参考视频，检测镜头切点",
-    "按原片节奏编排商品图与字幕",
+    model
+      ? model + " 分析关键帧，改编剧本与字幕"
+      : "按原片节奏编排商品图与字幕",
     "合成 720 × 1280 商品样片",
   ];
   progress(steps, 0);
@@ -278,8 +310,41 @@ async function make() {
     $("#claims").value.trim(),
   );
 
+  if (model) {
+    const plan = await post(
+      "/adapt",
+      JSON.stringify({
+        model,
+        video: source.id,
+        photos: pics.map((f) => f.id),
+        brief: p.brief,
+        segments: p.shots.map((s) => s.seconds),
+      }),
+    );
+    p.adaptation = {
+      summary: plan.summary,
+      model: plan.model,
+      sampled: plan.sampled,
+      warnings: plan.warnings,
+    };
+    plan.shots.forEach(({ source, title, action, line, product }, n) => {
+      Object.assign(p.shots[n], {
+        source,
+        title,
+        action,
+        line,
+        clip: pics[product - 1],
+        proof: p.brief
+          ? "用户资料，待核对：" + p.brief
+          : "商品图 " + product + "，待核对",
+      });
+    });
+    for (const branch of Object.values(p.branches))
+      branch[0] = { ...p.shots[0] };
+  }
   const cache = new Map();
   for (const [i, s] of p.shots.entries()) {
+    s.productIndex = pics.findIndex((pic) => pic.id === s.clip.id);
     const key = s.clip.id + "-" + (i % 3);
     if (!cache.has(key)) {
       const photo = await image(fileUrl(s.clip.id));
@@ -299,7 +364,7 @@ async function make() {
   const name = p.name + "-复刻样片.mp4",
     url = fileUrl(id);
   $("#result").innerHTML =
-    `<button data-page="create" class="link">← 返回换素材</button><div class="box"><video src="${url}" playsinline controls autoplay muted></video><div><small>复刻样片　·　${source.duration.toFixed(1)} 秒　·　9:16</small><h2>${esc(p.name)}</h2><p>原片检测到 ${source.cuts.length} 段，${source.cuts.length !== shots.length ? "长镜头按时长等分，" : ""}使用 ${Math.min(shots.length, pics.length)} / ${pics.length} 张商品图，编排为 ${shots.length} 个镜头。点击分镜定位。</p><ol>${p.shots.map((s, n) => `<li><button data-time="${s.start}"><img width="42" height="42" src="${fileUrl(pics[n % pics.length].id)}" alt="商品图 ${(n % pics.length) + 1}"><small>${s.start.toFixed(1)}–${s.end.toFixed(1)}s</small>${esc(s.title)}　${esc(s.line)}</button></li>`).join("")}</ol><p>本机图文样片沿用剪辑节奏。需要改写剧情或替换人物手中的商品，可进入精修工作台准备 GPT 和 Muse 素材。</p><a class="primary" download="${esc(name)}" href="${url}">下载样片 MP4</a><a class="secondary" href="/studio.html?project=${p.id}">继续精修</a><p id="warning"></p></div></div>`;
+    `<button data-page="create" class="link">← 返回换素材</button><div class="box"><video src="${url}" playsinline controls autoplay muted></video><div><small>复刻样片　·　${source.duration.toFixed(1)} 秒　·　9:16</small><h2>${esc(p.name)}</h2><p>原片检测到 ${source.cuts.length} 段，${source.cuts.length !== shots.length ? "长镜头按时长等分，" : ""}使用 ${new Set(p.shots.map((s) => s.productIndex)).size} / ${pics.length} 张商品图，编排为 ${shots.length} 个镜头。点击分镜定位。</p>${model ? `<p class="analysis"><b>${esc(model)} · 抽取 ${p.adaptation.sampled.length} 帧</b><br>${esc(p.adaptation.summary)}${p.adaptation.warnings.length ? "　镜头 " + esc(p.adaptation.warnings.join("、")) + " 的字幕含未确认卖点，已留空。" : ""}</p>` : ""}<ol>${p.shots.map((s, n) => `<li><button data-time="${s.start}"><img width="42" height="42" src="${fileUrl(pics[s.productIndex].id)}" alt="商品图 ${s.productIndex + 1}"><small>${s.start.toFixed(1)}–${s.end.toFixed(1)}s</small>${esc(s.title)}　${esc(s.line)}</button></li>`).join("")}</ol><p>${model ? "已用 GPT 改编分镜和字幕。画面为商品图编排，进入精修查看原片分析及 Muse 提示词，发布前请核对商品事实。" : "本机模板沿用剪辑节奏。可进入精修改写剧情或准备 Muse 素材。"}</p><a class="primary" download="${esc(name)}" href="${url}">下载样片 MP4</a><a class="secondary" href="/studio.html?project=${p.id}">继续精修</a><p id="warning"></p></div></div>`;
   try {
     localStorage.remix1 = JSON.stringify([p, ...get("remix1")]);
     localStorage.films = JSON.stringify(

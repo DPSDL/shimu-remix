@@ -1,3 +1,5 @@
+import { adapt, modelList } from "./ai.mjs";
+import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -223,6 +225,55 @@ async function render(req) {
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+let writing = false;
+async function script(req) {
+  check(!writing, "已有改编任务正在进行");
+  check(Number(req.headers["content-length"]) < 16384);
+  writing = true;
+  try {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    let data;
+    try {
+      data = JSON.parse(Buffer.concat(chunks));
+    } catch {
+      throw Error("参数格式有误");
+    }
+    return await adapt(data, async (id, t) => {
+      const path = media(id);
+      const still = t === undefined;
+      check(
+        still
+          ? /\.(png|jpe?g|webp)$/.test(path)
+          : /\.(mp4|mov|webm)$/.test(path),
+      );
+      const dest = ".data/" + randomUUID() + ".jpg";
+      try {
+        await run("ffmpeg", [
+          "-loglevel",
+          "error",
+          ...(still ? [] : ["-ss", String(t)]),
+          ...input(path),
+          "-frames:v",
+          "1",
+          "-an",
+          "-vf",
+          "scale=512:512:force_original_aspect_ratio=decrease",
+          "-q:v",
+          "3",
+          dest,
+        ]);
+        const jpg = await readFile(dest);
+        return "data:image/jpeg;base64," + jpg.toString("base64");
+      } finally {
+        await rm(dest, { force: true });
+      }
+    });
+  } finally {
+    writing = false;
+  }
+}
 http
   .createServer(async (req, res) => {
     try {
@@ -230,6 +281,12 @@ http
       const u = new URL(req.url, "http://" + host),
         path = u.pathname;
       res.setHeader("X-Content-Type-Options", "nosniff");
+      if (req.method === "GET" && path === "/models") {
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("Cache-Control", "no-store");
+        res.end(JSON.stringify(modelList()));
+        return;
+      }
       if (req.method === "POST") {
         check(
           req.headers.origin === "http://" + host &&
@@ -240,6 +297,12 @@ http
             (path === "/upload" ? 320 : 40) * 1024 ** 2,
           "上传文件过大",
         );
+        if (path === "/adapt") {
+          const plan = await script(req);
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(plan));
+          return;
+        }
         check(path === "/upload" || path === "/render");
         const result = await (path === "/upload"
           ? upload(req, u)

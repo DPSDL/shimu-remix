@@ -804,3 +804,30 @@ dialog p,
     min-width: 60px;
   }
 }
+#model {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  background: #f7f5ff;
+  border: 1px solid #e1dafa;
+  border-radius: 8px;
+  color: #5635bf;
+  padding: 6px 10px;
+  margin-left: 8px;
+  cursor: pointer;
+}
+.bottom label {
+  font-weight: 600;
+  font-size: 14px;
+}
+#scope {
+  max-width: 610px;
+}
+.analysis {
+  background: #f4f1ff;
+  padding: 12px;
+  border-radius: 12px;
+}
+.analysis b {
+  color: #5635bf;
+}
