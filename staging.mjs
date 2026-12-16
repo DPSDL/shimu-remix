@@ -19,6 +19,32 @@ export const foamSources = [
     title: "Soap bubbles, surfactants, detergents · MIT",
     url: "https://web.mit.edu/nnf/education/wettability/bubbles.html",
     fact: "表面活性剂有助于降低水的表面张力，使气泡的液膜更容易维持。这是通用原理。",
+    quote:
+      "the molecules of the bubble are less stressed and it can last longer",
+    checked: "2026-12-17",
+    editorial: true,
+  },
+  {
+    title: "牙膏的泡沫越多越好吗？ · 安安网",
+    url: "https://www.anan.gov.cn/anan/mrkpnew/201809/4f026a097bcd4f2d994acfb4f6a94b75.shtml",
+    fact: "泡沫量不能直接衡量牙膏质量或是否清洁到位。",
+    quote: "泡沫多少与牙膏的质量没有直接的关系",
+    checked: "2026-12-17",
+    editorial: true,
+  },
+  {
+    title: "Are patients using too much toothpaste? · ADA News",
+    url: "https://adanews.ada.org/huddles/are-patients-using-too-much-toothpaste/",
+    fact: "过多泡沫可能给人已经充分清洁的错觉。",
+    quote:
+      "over-foaming, which may mask early signs of gingival inflammation and give patients a false sense of thorough cleaning",
+    checked: "2026-12-17",
+    editorial: true,
+  },
+  {
+    title: "Surface tension · MIT",
+    url: "https://web.mit.edu/nnf/education/wettability/bubbles.html",
+    fact: "含表面活性剂的水溶液可有较低的表面张力。",
     quote: "the surface tension of the soapy water is much lower",
     checked: "2026-12-17",
     editorial: true,
@@ -30,7 +56,7 @@ export function focus(info) {
       ...info,
       name: "牙膏",
       topics: [foamSources[0]],
-      support: [foamSources[1]],
+      support: foamSources.slice(1),
       theme: "foam",
     };
   const topics = info.topics.filter((t) => t.fact.includes(info.name));
@@ -72,21 +98,21 @@ const sequence = [
     "电子启动声",
   ],
   [
-    "观察刷毛",
+    "刷毛搅入空气",
     "正面双人",
-    "岚博士右手放回身侧。中央蓝色投影中，一排朝上的刷毛浸在薄薄液层里。",
+    "岚博士右手放回身侧。中央蓝色投影中，一排朝上的刷毛在薄薄液层里来回搅动，卷入空气，几颗气泡冒出。",
     "轻微水声",
   ],
   [
-    "搅动带入空气",
+    "气泡破裂",
     "投影特写",
-    "无手入画。刷毛在液面来回摆动，带入几颗透明小气泡。",
-    "刷毛轻扫",
+    "无手入画。刷毛逐渐停下，一颗气泡破裂消失，邻近几颗仍保持完整。",
+    "气泡啪地一声",
   ],
   [
-    "气泡留住了",
+    "还有气泡留下",
     "阿禾反应近景",
-    "阿禾向前凑，看向中央发光的刷毛投影，上面有一簇透明泡沫，双手不碰投影。",
+    "阿禾向前凑，看向中央发光的刷毛投影，上面还留有几颗透明小泡，双手不碰投影。",
     "惊讶吸气",
   ],
   [
@@ -111,7 +137,7 @@ const sequence = [
   [
     "解释表面张力",
     "岚博士中近景",
-    "岚博士看向左下的气泡示意，轻轻点头解释，不举手。",
+    "岚博士看向左下的气泡示意，薄膜弧线松弛延展，她轻轻点头解释，不举手。",
     "低音铺底",
   ],
   [
@@ -161,7 +187,7 @@ const sequence = [
 export const foamScene =
   "现代浴室，米灰墙砖，左侧窗户柔光，正中窄条壁灯和白色洗手台，台面空旷。蓝色刷毛投影只在第6至16镜出现。";
 export const foamDemo =
-  "放大刷毛搅动带入空气的过程，展示表面活性剂如何帮助形成泡沫。画面为通用原理示意，不是这支牙膏的实测。";
+  "放大刷毛气泡破裂的过程，展示表面活性剂如何帮助形成泡沫。画面为通用原理示意，不是这支牙膏的实测。";
 export function direct(beats, foam) {
   return beats.map((b, i) => {
     const position = i < 10 ? "未展示" : "右下固定商品窗";

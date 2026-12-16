@@ -1,4 +1,5 @@
 import {
+  focus,
   direct,
   foamAims,
   foamScene,
@@ -385,6 +386,7 @@ export function orbitQueue(dir, h, overrides = {}) {
       }
       if (!j.play) {
         await step("writing");
+        if (j.info.theme === "foam") j.info = focus(j.info);
         j.play = await deps.write(j, h);
         delete j.scriptIssues;
       }

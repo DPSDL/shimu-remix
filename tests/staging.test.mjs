@@ -83,3 +83,15 @@ test("同一商品在不同背景的竖屏上固定展示，左上区域保留",
     assert.equal(px(50, 50)[0] > 100, bg === "#fff");
   }
 });
+
+test("起泡时序与破裂相邻，清洁力和泡膜稳定性的依据均传入复审", () => {
+  const p = direct(beats, true);
+  assert.match(p[6].action, /搅动/);
+  assert.match(p[7].action, /破裂/);
+  assert.match(p[8].action, /还留有/);
+  const evidence = focus({ ...info, support: [] })
+    .support.map((x) => x.quote)
+    .join(" ");
+  assert.match(evidence, /last longer/);
+  assert.match(evidence, /thorough cleaning/);
+});
