@@ -30,6 +30,7 @@ test("牙膏聚焦起泡，不将同场道具或牙膏架当成牙膏", () => {
 });
 test("牙膏模板固定动作线，商品只在11至22镜出现，不生成交接镜头", async () => {
   const panels = direct(beats, true);
+  assert.match(panels[21].action, /并列原位/);
   assert.match(panels[16].action, /点头认同/);
   assert.match(panels[2].action, /视线移向右侧/);
   assert.equal(panels[10].from, 723);
