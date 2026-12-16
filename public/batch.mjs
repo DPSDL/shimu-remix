@@ -1,6 +1,6 @@
 import { prepare, restore } from "./film.mjs";
 import { cafe } from "./cafe.mjs";
-import { cast, timing, stages, example } from "./alien.mjs";
+import { presenter, hostSample, timing, stages, example } from "./alien.mjs";
 import episode from "./episode.mjs";
 import { angles, beats, review, markdown } from "./outline.mjs";
 import trials from "./trials.mjs";
@@ -116,7 +116,48 @@ $("#angles").innerHTML = angles
   .join("");
 $("#angles").onchange = sync;
 $(".close").onclick = () => dialog.close();
+let choice =
+  new URLSearchParams(location.search).get("host") === "waiwai"
+    ? "waiwai"
+    : "yabao";
+function hostControls() {
+  $("#hosts").hidden = $("#scene").value === "standard";
+  for (const el of all("[data-host]"))
+    el.setAttribute("aria-pressed", el.dataset.host === choice);
+  $(".sampleFilm").href = "/batch.html?scene=cafe&host=" + choice;
+  $("#hostHelp").textContent =
+    batch?.spec.scene === "alien" && batch.spec.host !== choice
+      ? "下次写稿用" +
+        presenter(choice).name +
+        "，当前稿保留" +
+        presenter(batch.spec.host).name +
+        "。"
+      : "每条只出现一位外星人，阿禾听讲、追问和试用。";
+}
+function director() {
+  load({
+    ...hostSample(cafe, choice),
+    id: crypto.randomUUID(),
+    date: "耳机导演版",
+    sample: "cafe",
+  });
+}
+for (const el of all("[data-host]"))
+  el.onclick = () => {
+    if (choice === el.dataset.host) return;
+    choice = el.dataset.host;
+    if (batch?.sample && !file && !photo && !batch.edited) {
+      const next =
+        batch.sample === "cafe"
+          ? hostSample(cafe, choice)
+          : hostSample({ spec: example, scripts: episode }, choice);
+      batch = { ...batch, ...next, id: crypto.randomUUID() };
+    }
+    hostControls();
+    draw();
+  };
 function setScene() {
+  hostControls();
   const auto = automatic();
   $(".photoZone span").textContent = auto ? "＋ 选图自动写稿" : "＋ 添加商品图";
   $("#autoInfo").hidden = $("#cost").hidden = !auto;
@@ -142,14 +183,14 @@ function setScene() {
 }
 $("#scene").onchange = () => {
   setScene();
-  if (!batch) draw();
+  draw();
   if ($("#scene").value !== "standard" && models.includes(example.model))
     $("#model").value = example.model;
 };
 function demo() {
   load({
-    spec: { ...example },
-    scripts: structuredClone(episode),
+    ...hostSample({ spec: example, scripts: episode }, choice),
+    sample: "cup",
     date: "示例商品 · 需实拍核验",
     id: crypto.randomUUID(),
   });
@@ -168,6 +209,7 @@ function load(b) {
   say("");
   if (b) {
     const s = b.spec;
+    if (s.host === "yabao" || s.host === "waiwai") choice = s.host;
     $("#scene").value = s.auto ? "auto" : s.scene || "standard";
     $("#knowledge").value = s.knowledge || "";
     $("#source").value = s.source || "";
@@ -194,7 +236,14 @@ function load(b) {
 }
 function warnings(s) {
   const { seconds, claims, ban } = batch.spec;
-  const notes = review(s, seconds, claims, ban, batch.spec.scene);
+  const notes = review(
+    s,
+    seconds,
+    claims,
+    ban,
+    batch.spec.scene,
+    batch.spec.host,
+  );
   if (
     batch.scripts.some(
       (x) => x !== s && x.shots[0].line && x.shots[0].line === s.shots[0].line,
@@ -211,13 +260,37 @@ function evidence(topic) {
 }
 function draw() {
   const alien = batch?.spec.scene === "alien";
+  const host = presenter(alien ? batch.spec.host : choice),
+    { cast } = host;
+  hostControls();
+  const poster = $("#poster");
+  poster.querySelector("p").textContent = host.name + "讲科学，阿禾问到底。";
+  poster.classList.toggle("pair", host.key !== "cafe");
+  poster.style.setProperty("--scene", "url(" + host.image + ")");
+  const strip = $("#strip");
+  strip.hidden = batch?.scripts?.[0]?.board !== "cafe";
+  strip.replaceChildren();
+  if (!strip.hidden) {
+    for (let i = 0; i < 8; i++) {
+      const a = document.createElement("a");
+      a.href = host.image;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.style.backgroundImage = "url(" + host.image + ")";
+      a.style.backgroundPosition =
+        ((i % 4) * 100) / 3 + "% " + (i < 4 ? 0 : 100) + "%";
+      a.textContent = "0" + (i + 1) + " " + cast[i];
+      strip.append(a);
+    }
+  }
   $("#poster").classList.toggle(
     "directed",
     batch?.scripts?.[0]?.board === "cafe",
   );
-  $("#poster").hidden = !alien && !(!batch && automatic());
+  $("#poster").hidden =
+    !alien && !(!batch && (automatic() || $("#scene").value === "alien"));
   $("#replace").hidden = !batch;
-  if (!batch && automatic()) {
+  if (!batch && (automatic() || $("#scene").value === "alien")) {
     $("#drafts").innerHTML =
       '<div class="welcome"><small>单品图 → 科普选题 → 双人短剧</small><h2>同一件商品，讲三个不同的故事</h2><p>比如一副耳机，可以讲人耳如何辨别方向、声音怎样传播，或为什么有高低音。每条都附原文与出处，实际条数以查证结果为准。</p><button id="showSample" class="compact">先看杯垫样稿 →</button></div>';
     $("#showSample").onclick = demo;
@@ -287,6 +360,7 @@ function draw() {
 $("#drafts").oninput = (e) => {
   const card = e.target.closest(".card");
   if (!card) return;
+  batch.edited = true;
   const s = batch.scripts[+card.dataset.n],
     el = e.target;
   if (el.hasAttribute("data-select")) {
@@ -351,6 +425,7 @@ $("#form").onsubmit = (e) => {
     }
     const spec = {
       photo,
+      ...($("#scene").value === "standard" ? {} : { host: choice }),
       scene: $("#scene").value,
       ...($("#scene").value === "alien"
         ? {
@@ -444,6 +519,7 @@ $("#drafts").onclick = (e) => {
     dialog.close();
     work(async () => {
       const data = await post("/scripts", JSON.stringify(spec));
+      batch.edited = true;
       batch.scripts[i] = {
         ...data.scripts[0],
         board: s.board,
@@ -522,11 +598,7 @@ try {
   for (const m of models) $("#model").add(new Option(m, m));
   const page = new URLSearchParams(location.search).get("scene");
   if (page === "cafe") {
-    load({
-      ...structuredClone(cafe),
-      id: crypto.randomUUID(),
-      date: "耳机导演版",
-    });
+    director();
   } else if (page === "auto") {
     load(null);
     $("#scene").value = "auto";

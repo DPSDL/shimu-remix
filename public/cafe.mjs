@@ -1,4 +1,4 @@
-import { cast } from "./alien.mjs";
+import { presenter } from "./alien.mjs";
 const claims = "奶油白头戴式耳机，弧形头梁，椭圆耳罩，环形耳垫";
 const lines = [
   [
@@ -63,7 +63,7 @@ export const cafe = {
     },
   ],
 };
-export function caption(line, i, upper = i === 3) {
+export function caption(line, i, upper = i === 3, host) {
   const canvas = document.createElement("canvas");
   canvas.width = 720;
   canvas.height = 1280;
@@ -111,6 +111,6 @@ export function caption(line, i, upper = i === 3) {
   box(66, y - 64, 112, 42, i % 2 ? gold : "#aff1dc");
   g.fillStyle = "#082325";
   g.font = 'bold 26px "PingFang SC", sans-serif';
-  g.fillText(cast[i], 122, y - 34);
+  g.fillText(presenter(host).cast[i], 122, y - 34);
   return canvas.toDataURL();
 }

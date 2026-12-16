@@ -1,4 +1,4 @@
-import { timing, cast, stages } from "./alien.mjs";
+import { timing, presenter, stages } from "./alien.mjs";
 export const angles = [
   "误会反转",
   "生活痛点",
@@ -17,7 +17,8 @@ export function beats(seconds) {
     45: [3, 7, 8, 10, 10, 7],
   }[seconds];
 }
-export function review(script, seconds, facts, ban, scene) {
+export function review(script, seconds, facts, ban, scene, host) {
+  const { cast } = presenter(host);
   const alien = scene === "alien";
   const notes = [];
   const restricted = ban
@@ -59,6 +60,7 @@ export function review(script, seconds, facts, ban, scene) {
   return notes;
 }
 export function markdown(batch) {
+  const { cast } = presenter(batch.spec.host);
   const { name, claims, audience, seconds, ban, scene, knowledge, source } =
     batch.spec;
   const alien = scene === "alien";
@@ -72,7 +74,7 @@ export function markdown(batch) {
       (ban || "无"),
     ...(alien
       ? [
-          "地球小事调查局 · 店主阿禾 / 外星科学家咕探",
+          "地球小事调查局 · 店主阿禾 / 外星讲解员" + cast[1],
           ...(batch.spec.auto
             ? []
             : ["科普资料　" + knowledge, "出处（需人工核对）　" + source]),
@@ -83,7 +85,7 @@ export function markdown(batch) {
       .filter((s) => s.selected)
       .map((s) => {
         let t = 0;
-        const notes = review(s, seconds, claims, ban, scene);
+        const notes = review(s, seconds, claims, ban, scene, batch.spec.host);
         return [
           "## " + s.title + " · " + s.angle + " · " + s.model,
           s.idea,

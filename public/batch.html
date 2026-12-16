@@ -43,8 +43,20 @@
                 <option value="alien">外星人科普带货 · 30 秒</option>
               </select></label
             >
+            <div id="hosts" hidden>
+              <h3>外星讲解员 · 搭档真人形象阿禾</h3>
+              <div class="hostList">
+                <button type="button" data-host="yabao" aria-pressed="true">
+                  <i></i>芽宝<small>好奇 · 讲原理</small>
+                </button>
+                <button type="button" data-host="waiwai" aria-pressed="false">
+                  <i></i>歪歪<small>俏皮 · 爱吐槽</small>
+                </button>
+              </div>
+              <small id="hostHelp"></small>
+            </div>
             <a class="sampleFilm" href="/batch.html?scene=cafe"
-              >体验耳机导演版 · 8 镜成片 ↗</a
+              >看耳机样稿 · 8 镜分镜 ↗</a
             ><button type="button" id="demo">查看外星人带货样稿 ↗</button>
             <div id="autoInfo" hidden>
               选图或拖入后自动开始，按量计费。将商品缩略图发给
@@ -136,9 +148,10 @@
           <div id="poster" hidden>
             <span>外星人科普带货　/　30 秒</span>
             <h2>地球小事调查局</h2>
-            <p>咕探讲科学，阿禾问到底。</p>
+            <p>芽宝讲科学，阿禾问到底。</p>
             <button id="replace">换商品写同款 →</button>
           </div>
+          <div id="strip" hidden></div>
           <div id="drafts"></div>
         </section>
       </div>

@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { readFile, writeFile, rename, rm, stat } from "node:fs/promises";
-import { timing } from "./public/alien.mjs";
+import { timing, presenter } from "./public/alien.mjs";
 import { museConfig, videoTask } from "./muse.mjs";
 import { speech } from "./ai.mjs";
 
@@ -41,9 +41,17 @@ export function audioPlan(actual, seconds, tone) {
   if (speed > 1.55) throw Error("配音超时，请缩短本镜台词");
   return { delay, speed };
 }
-async function voice(s, i, tone, h) {
+async function voice(s, i, tone, h, host) {
   const key = createHash("sha256")
-    .update(JSON.stringify([s.line, i, tone, s.seconds, "v1"]))
+    .update(
+      JSON.stringify([
+        s.line,
+        i,
+        tone,
+        s.seconds,
+        i % 2 && host && host !== "cafe" ? host : "v1",
+      ]),
+    )
     .digest("hex")
     .slice(0, 32);
   const id =
@@ -64,7 +72,7 @@ async function voice(s, i, tone, h) {
     clean = tmp + "c.wav",
     out = tmp + "o.wav";
   try {
-    await writeFile(raw, await speech(s.line, i % 2));
+    await writeFile(raw, await speech(s.line, i % 2, host));
     await h.run("ffmpeg", [
       "-v",
       "error",
@@ -118,6 +126,7 @@ async function voice(s, i, tone, h) {
 }
 const status = (j) => ({
   id: j.id,
+  host: presenter(j.host).key,
   status: j.status,
   error: j.error,
   output: j.output,
@@ -165,6 +174,7 @@ async function execute(j, h, mode) {
               i,
               j.bells && i === 0 ? 980 : j.bells && i === 2 ? 490 : 0,
               h,
+              j.host,
             );
             await save();
           }
@@ -316,6 +326,7 @@ export async function film(input, h) {
     j = {
       id,
       product: input.product,
+      host: presenter(input.host).key,
       bells: input.bells === true,
       confirmPlain: input.confirmPlain === true,
       shots: input.shots.map(({ action, line, overlay, image, seconds }) => ({

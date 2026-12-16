@@ -521,3 +521,105 @@ dialog {
   margin-right: 10px;
   margin-top: 12px;
 }
+.hostList {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 10px 0;
+}
+.hostList button {
+  display: block;
+  border-radius: 14px;
+  padding: 4px 4px 9px;
+  background: white;
+  border: 2px solid #eeeaf8;
+  font-size: 15px;
+  color: #211838;
+  font-weight: 650;
+}
+.hostList button[aria-pressed="true"] {
+  border-color: #6941ea;
+  background: #f5f2ff;
+  color: #5438bf;
+}
+.hostList i {
+  display: block;
+  background: url(/yabao.png) 33.333% 13% /400% auto;
+  border-radius: 9px;
+  height: 106px;
+  margin-bottom: 7px;
+}
+.hostList [data-host="waiwai"] i {
+  background-image: url(/waiwai.png);
+  background-position: 33.333% 7%;
+}
+#hosts small {
+  display: block;
+  color: #6b637d;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.55;
+}
+#poster.pair {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: #102324;
+}
+#poster.pair::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 46%;
+  background:
+    linear-gradient(90deg, #102324, transparent 18%),
+    var(--scene) 66.6667% 9% / 400% auto no-repeat;
+}
+#poster.pair h2 {
+  font-size: clamp(17px, 2.2vw, 30px);
+}
+#poster.pair p {
+  max-width: 47%;
+}
+#poster.pair #replace {
+  width: fit-content;
+}
+@media (max-width: 600px) {
+  #poster.pair::before {
+    left: 49%;
+    background-position:
+      center,
+      66.6667% 11%;
+  }
+  #poster.pair #replace {
+    padding: 8px 10px;
+  }
+}
+#strip:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  margin: 0 0 16px;
+}
+#strip a {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  aspect-ratio: 9/16;
+  background-size: 400% 200%;
+  box-shadow: inset 0 -48px 28px -22px #100d09f5;
+  color: white;
+  padding-bottom: 7px;
+  font-size: 12px;
+  border-radius: 9px;
+  text-decoration: none;
+}
+@media (max-width: 720px) {
+  #strip:not([hidden]) {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .hostList i {
+    height: 128px;
+  }
+}

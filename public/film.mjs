@@ -1,5 +1,5 @@
 import { caption } from "./cafe.mjs";
-import { timing, cast } from "./alien.mjs";
+import { timing, presenter } from "./alien.mjs";
 const stage = document.querySelector("#film");
 const last = "shimu-film-last";
 let active = false;
@@ -18,9 +18,10 @@ async function send(path, body) {
   return r.json();
 }
 function show(j) {
+  const { cast } = presenter(j.host);
   const n = j.shots.filter((x) => x.clip).length;
   stage.hidden = false;
-  stage.innerHTML = `<h2>配音成片 · ${safe(j.status)}</h2><p>已完成 ${n} / 8 镜　·　30 秒　·　9:16　·　AI 双人配音</p><progress max="8" value="${n}"></progress><div class="takes">${j.shots.map((s, i) => `<span>0${i + 1} ${cast[i]} · ${timing[i]}s<br>${safe(s.stage)}</span>`).join("")}</div>`;
+  stage.innerHTML = `<h2>${cast[1]} × 阿禾 · ${safe(j.status)}</h2><p>已完成 ${n} / 8 镜　·　30 秒　·　9:16　·　AI 双人配音</p><progress max="8" value="${n}"></progress><div class="takes">${j.shots.map((s, i) => `<span>0${i + 1} ${cast[i]} · ${timing[i]}s<br>${safe(s.stage)}</span>`).join("")}</div>`;
   const link = document.createElement("a");
   link.textContent = "本机进度与回看链接 ↗";
   link.href =
@@ -60,7 +61,7 @@ function show(j) {
     subtitle.querySelector("button").onclick = () => {
       if (active) return;
       const overlays = Array.from(subtitle.querySelectorAll("input"), (el, i) =>
-        caption(j.shots[i].line, i, el.checked),
+        caption(j.shots[i].line, i, el.checked, j.host),
       );
       stage.textContent = "正在本机合成字幕…";
       track({ op: "recaption", id: j.id, overlays });
@@ -108,6 +109,7 @@ async function track(payload) {
   try {
     let j = await send("/film", JSON.stringify(payload));
     if (payload.op !== "status") localStorage.setItem(last, j.id);
+    if (payload.op === "start") history.replaceState(null, "", "#film=" + j.id);
     show(j);
     if (location.hash.startsWith("#film=")) stage.scrollIntoView();
     while (!j.output && j.status !== "暂停" && j.status !== "预览就绪") {
@@ -126,7 +128,15 @@ export function restore() {
   const id =
     /^#film=([a-f0-9-]{36})$/.exec(location.hash)?.[1] ||
     localStorage.getItem(last);
-  if (id) track({ id, op: "status" });
+  if (!id) return;
+  if (!location.hash && new URLSearchParams(location.search).has("scene")) {
+    const back = document.createElement("button");
+    back.className = "compact";
+    back.textContent = "查看上次制片进度";
+    back.onclick = () => track({ id, op: "status" });
+    stage.replaceChildren(back);
+    stage.hidden = false;
+  } else track({ id, op: "status" });
 }
 async function seed(im, i) {
   const c = document.createElement("canvas");
@@ -153,6 +163,8 @@ export async function prepare(s, spec, showDialog, dialog) {
     stage.scrollIntoView();
     return;
   }
+  const host = presenter(spec.host),
+    { cast } = host;
   const fixed = s.board === "cafe";
   if (
     s.shots.some(
@@ -174,8 +186,8 @@ export async function prepare(s, spec, showDialog, dialog) {
   showDialog(
     "确认 8 镜配音成片",
     `<p>${safe(s.title)} · 30 秒</p>
- <img class="boards" src="/cafe.png" alt="栏目人物及咖啡店参考图">
- <p>${fixed ? "本片使用上方八张分镜首帧。" : "上图仅为栏目参考。前五镜复用栏目人物，后三镜使用你的商品图。可逐镜替换首帧。"} 阿禾女声，咕探男声。AI 可能改变外观，需验片。</p>
+ <img class="boards" src="${host.image}" alt="栏目人物及咖啡店参考图">
+ <p>${fixed ? "本片使用上方八张分镜首帧。" : "上图仅为栏目参考。前五镜复用栏目人物，后三镜使用你的商品图。可逐镜替换首帧。"} 阿禾女声，${host.name}男声。AI 可能改变外观，需验片。</p>
  <details><summary>逐镜预览台词与替换参考图</summary>${s.shots.map((x, i) => `<label>0${i + 1} · ${cast[i]}　${safe(x.line)}<input type="file" accept="image/jpeg,image/png,image/webp" data-ref="${i}"></label>`).join("")}</details>
  <p>将发送对白至 OpenAI，发送参考图与动作至 Muse。最多 8 次语音和 8 次视频生成，按量计费。${muse.plain ? "当前为公网 HTTP，密钥及素材存在被截获风险。" : ""}</p><button class="primary" id="produce">确认生成 30 秒视频</button>`,
   );
@@ -185,10 +197,11 @@ export async function prepare(s, spec, showDialog, dialog) {
     box.className = "references";
     for (const i of [0, 1, 0, 1, 4, 5, 6, 7]) {
       const thumb = document.createElement("span");
-      if (i < 5)
+      if (i < 5) {
+        thumb.style.backgroundImage = "url(" + host.image + ")";
         thumb.style.backgroundPosition =
           ((i % 4) * 100) / 3 + "% " + (i === 4 ? 100 : 0) + "%";
-      else
+      } else
         thumb.style.background =
           "url(/media/" +
           encodeURIComponent(spec.photo) +
@@ -213,7 +226,7 @@ export async function prepare(s, spec, showDialog, dialog) {
     stage.scrollIntoView();
     try {
       const im = new Image();
-      im.src = "/cafe.png";
+      im.src = host.image;
       await im.decode();
       const shots = [];
       for (const [i, x] of s.shots.entries()) {
@@ -232,17 +245,22 @@ export async function prepare(s, spec, showDialog, dialog) {
               )
             ).id
           : fixed || i < 5
-            ? await seed(im, fixed ? i : [0, 1, 0, 1, 4][i])
+            ? await seed(
+                im,
+                fixed
+                  ? i
+                  : (host.key === "cafe" ? [0, 1, 0, 1, 4] : [0, 1, 2, 1, 0])[
+                      i
+                    ],
+              )
             : spec.photo;
         shots.push({
           image,
-          action: fixed
-            ? x.action
-            : "角色约束：如有咕探，保持薄荷绿尖耳、红圆眼镜、黄夹克。如有阿禾，保持短发、白衬衫、深青色咖啡店围裙。" +
-              x.action,
+          action:
+            (fixed && host.key === "cafe" ? "" : host.identity) + x.action,
           line: x.line,
           seconds: timing[i],
-          overlay: caption(x.line, i),
+          overlay: caption(x.line, i, undefined, host.key),
         });
       }
       const id = crypto.randomUUID();
@@ -251,6 +269,7 @@ export async function prepare(s, spec, showDialog, dialog) {
         shots,
         op: "start",
         bells: fixed,
+        host: host.key,
         product: [spec.name, spec.claims].join("，"),
         confirmPlain: !!muse.plain,
       });
