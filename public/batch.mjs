@@ -7,6 +7,7 @@ import {
   framePosition,
   presenter,
   hostSample,
+  hostKey,
   timing,
   stages,
   example,
@@ -146,7 +147,7 @@ function stats(s) {
   try {
     const { label, count, turns, rate, note } = summary(
       s.shots,
-      batch.spec.host,
+      batch.spec.host ?? "cafe",
       s.pace || batch.spec.pace,
     );
     return [label, count + " 字", turns + " 句", rate + " 字/秒", note].join(
@@ -156,10 +157,7 @@ function stats(s) {
     return e.message;
   }
 }
-let choice =
-  new URLSearchParams(location.search).get("host") === "waiwai"
-    ? "waiwai"
-    : "yabao";
+let choice = hostKey(new URLSearchParams(location.search).get("host"));
 function hostControls() {
   $("#hosts").hidden = $("#scene").value === "standard";
   for (const el of all("[data-host]"))
@@ -170,7 +168,7 @@ function hostControls() {
       ? "下次写稿用" +
         presenter(choice).name +
         "，当前稿保留" +
-        presenter(batch.spec.host).name +
+        presenter(batch.spec.host ?? "cafe").name +
         "。"
       : "每条只出现一位外星人，阿禾听讲、追问和试用。";
 }
@@ -255,7 +253,8 @@ function load(b) {
   if (b) {
     const s = b.spec;
     $("#pace").value = s.pace || defaultMode;
-    if (s.host === "yabao" || s.host === "waiwai") choice = s.host;
+    if (s.host === "yabao" || s.host === "waiwai" || s.host === "lan")
+      choice = s.host;
     $("#scene").value = s.auto ? "auto" : s.scene || "standard";
     $("#knowledge").value = s.knowledge || "";
     $("#source").value = s.source || "";
@@ -288,7 +287,7 @@ function warnings(s) {
     claims,
     ban,
     batch.spec.scene,
-    batch.spec.host,
+    batch.spec.host ?? "cafe",
     s.pace || batch.spec.pace,
   );
   if (
@@ -340,7 +339,7 @@ function inspectShot(start, host, sources) {
 }
 function draw() {
   const alien = batch?.spec.scene === "alien";
-  const host = presenter(alien ? batch.spec.host : choice),
+  const host = presenter(alien ? (batch.spec.host ?? "cafe") : choice),
     { cast } = host;
   hostControls();
   const poster = $("#poster");

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>拾幕 · 爆款复刻</title>
     <link rel="stylesheet" href="home.css" />
+    <link rel="stylesheet" href="match.css" />
   </head>
   <body>
     <header>
@@ -17,6 +18,7 @@
         >
         <button class="tab active" data-page="create">爆款复刻</button
         ><a class="tab" href="/factory.html">批量复刻</a
+        ><a class="tab" href="/science.html">外星人科普</a
         ><button class="tab" data-page="works">我的作品</button>
       </nav>
     </header>
@@ -35,12 +37,7 @@
                 /></svg
             ></span>
           </h1>
-          <p>上传参考视频和商品图，沿用原片节奏，生成你的商品短片</p>
-        </div>
-        <div style="text-align: center; margin: -10px 0 20px">
-          <a class="secondary" href="/science.html"
-            >外星人科普带货　只需商品图 ↗</a
-          >
+          <p>智能导演按照片换人或换商品，保留原片节奏</p>
         </div>
         <div id="activity" hidden>
           <span></span>
@@ -50,7 +47,7 @@
           <div class="pair">
             <div class="slot" id="refslot">
               <div class="slotTitle">
-                <b>01</b>参考视频 <small>上传 1 条</small>
+                <b>01</b>参考视频 <small>1 条 · 1–60 秒</small>
               </div>
               <input id="ref" type="file" accept=".mp4,.mov,.webm" hidden />
               <button class="drop" type="button" data-for="ref">
@@ -60,15 +57,15 @@
                   ><span class="poster mid photo rain"
                     ><i data-icon="play"></i></span
                 ></span>
-                <strong><i data-icon="upload"></i>上传爆款视频</strong
-                ><small>可拖入 MP4、MOV、WebM · 1–360 秒</small>
+                <strong><i data-icon="upload"></i>上传参考视频</strong
+                ><small>可拖入 MP4、MOV、WebM</small>
               </button>
               <div class="selection" hidden></div>
             </div>
             <div class="joint"><i data-icon="plus"></i></div>
             <div class="slot" id="goodsslot">
               <div class="slotTitle">
-                <b>02</b>我的商品 <small>同款 1–8 张</small>
+                <b>02</b>替换素材 <small>1–8 张</small>
               </div>
               <input
                 id="goods"
@@ -83,67 +80,17 @@
                   ><span class="poster right photo b2"></span
                   ><span class="poster mid photo b1"></span
                 ></span>
-                <strong><i data-icon="image-plus"></i>上传商品图</strong
-                ><small>可拖入 JPG、PNG、WebP · 建议多角度</small>
+                <strong><i data-icon="image-plus"></i>上传商品图或人物照</strong
+                ><small>可混合上传 · 没有人物照就保留原演员</small>
               </button>
               <div class="selection" hidden></div>
             </div>
           </div>
-          <div id="direction" hidden>
-            <label
-              >人物<select id="casting">
-                <option value="original">保留原片人物</option>
-                <option value="product" selected>
-                  优先用首张商品图模特，无模特保留原片人物
-                </option>
-              </select></label
-            >
-            <label
-              >声音<select id="sound">
-                <option value="beat">自动配乐＋动作原声</option>
-                <option value="source">保留原片声音（已获授权）</option>
-                <option value="natural">仅动作原声（静帧无声）</option>
-              </select></label
-            >
-          </div>
-          <details>
-            <summary>
-              <i data-icon="pen-line"></i> 商品名称与卖点
-              <small>选填，填写后用于字幕改编</small
-              ><i data-icon="chevron-down"></i>
-            </summary>
-            <div class="facts">
-              <input
-                id="product"
-                placeholder="商品名称"
-                aria-label="商品名称"
-                maxlength="24"
-              /><input
-                id="claims"
-                aria-label="已确认的卖点"
-                placeholder="已确认的卖点，用逗号分隔"
-                maxlength="120"
-              />
-            </div>
-          </details>
           <div class="bottom">
             <div>
-              <label for="model">剧本模型</label>
-              <select id="model" disabled>
-                <option value="">本机模板</option>
-              </select>
-              <label for="motion">视频模式</label>
-              <select id="motion" disabled>
-                <option value="match" disabled>按原片换品 · 先看分镜</option>
-                <option value="auto" selected>自动卡点</option>
-                <option value="palette">色卡变装</option>
-                <option value="slide">滑切海报</option>
-                <option value="">图文样片</option>
-                <option value="muse-video" disabled>
-                  商品图自由生成 · Muse 原声
-                </option>
-              </select>
-              <small id="scope">正在读取配置</small>
+              <label for="model">制片模型</label>
+              <select id="model" disabled></select>
+              <small id="scope" role="status">正在读取配置</small>
             </div>
             <button disabled id="go" class="primary" type="submit">
               <i data-icon="sparkles"></i>一键复刻
@@ -161,13 +108,6 @@
           </div>
           <div role="alert" id="error" hidden></div>
         </form>
-        <section class="examples">
-          <div class="sectionTitle">
-            <h2>试试这些案例</h2>
-            <small>选择一组示例，体验完整流程</small>
-          </div>
-          <div id="samples"></div>
-        </section>
       </section>
       <section id="works" hidden>
         <h2>我的作品</h2>
@@ -178,6 +118,7 @@
         <a class="taskline" href="/science.html#tasks"
           >外星人科普 · 查看剧本与分镜 →</a
         >
+        <a class="taskline" href="/advanced.html">历史批次 →</a>
         <div id="history"></div>
         <div id="library"></div>
       </section>

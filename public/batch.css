@@ -523,7 +523,7 @@ dialog {
 }
 .hostList {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   margin: 10px 0;
 }
@@ -552,6 +552,11 @@ dialog {
 .hostList [data-host="waiwai"] i {
   background-image: url(/waiwai.png);
   background-position: 33.333% 7%;
+}
+.hostList [data-host="lan"] i {
+  background-image: url(/lan.png);
+  background-position: 62% 18%;
+  background-size: 190% auto;
 }
 #hosts small {
   display: block;

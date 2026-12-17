@@ -1,25 +1,9 @@
-import { matchNotes } from "./reports.mjs";
-import { storyboard } from "./details.mjs";
+import { active, workspace, taskTitle } from "./matchview.mjs";
 const key = "shimu-match";
-const labels = {
-  quote: "已识别切点",
-  planning: "分析动作 · 关键帧换品",
-  checking: "核对人物、背景和动作",
-  review: "有差异待确认",
-  checked: "已核对动态片段",
-  ready: "检查换品效果",
-  generating: "Muse 分段生成",
-  rendering: "按原片切点合成",
-  paused: "已暂停",
-  partial: "部分镜头生成失败",
-  done: "成片已导出",
-};
-const active = (s) =>
-  ["checking", "planning", "generating", "rendering"].includes(s);
-
 export function matchUI({ post, page, esc }) {
   const $ = (s) => document.querySelector(s);
   const base = $("#match");
+  const ui = workspace(base);
   const banner = $("#lastMatch");
   let timer,
     current,
@@ -39,12 +23,11 @@ export function matchUI({ post, page, esc }) {
       n = shots.filter((s) => s.anchor).length,
       failed = shots.filter((s) => s.failed).length;
     const action = (op, text) =>
-      `<button class="primary" data-op="${op}">${text}</button>`;
+      `<button class="${op === "pause" || op === "preview" ? "mv-secondary" : "primary"}" data-op="${op}" ${op === "pause" && j.pause ? "disabled" : ""}>${text}</button>`;
     let controls = "";
     if (state === "quote" || (state === "paused" && (!j.plan || n < count)))
-      controls = action("prepare", n ? "继续关键帧换品" : "生成剧本与换品首帧");
-    else if (state === "review")
-      controls = action("approve", "已核对，接受所列差异");
+      controls = action("prepare", n ? "继续关键帧换品" : "生成剧本与分镜");
+    else if (state === "review") controls = action("approve", "接受全部差异");
     else if (state === "checked")
       controls = action("finish", "合成已核对的片段");
     else if (
@@ -67,24 +50,19 @@ export function matchUI({ post, page, esc }) {
       if (!j.preview || j.preview.missing !== count - done)
         controls += action("preview", "先看节奏预览 · 不调用 Muse");
     } else if (active(state) && state !== "rendering")
-      controls = action("pause", j.pause ? "正在等待在途任务" : "暂停后续提交");
-    const sound =
-      j.sound === "source"
-        ? "原片音轨"
-        : j.sound === "beat"
-          ? "自动配乐＋动作原声"
-          : "仅动作原声";
-    const casting =
-      j.cast === "product" ? "优先使用商品图 1 的模特" : "保留原片人物";
-    const notice =
-      state === "quote"
-        ? "预计 1 次剧本分析、" +
-          Math.ceil(count / 4) +
-          " 次图片编辑" +
-          (j.continuity ? "、1 次首帧检查" : "") +
-          "。确认换品效果后才提交 Muse。"
-        : (j.plan ? "剧本已生成，可在下方逐镜核对。" : "") ||
-          "保留原片画幅，按起始、中间、结束三帧分析每个镜头。";
+      controls = action(
+        "pause",
+        j.pause ? "等待已提交请求返回" : "暂停后续提交",
+      );
+    for (const [i, s] of shots.entries()) {
+      if (s.shortClip)
+        controls +=
+          '<a target="_blank" rel="noopener" href="/media/' +
+          encodeURIComponent(s.shortClip.id) +
+          '">查看第 ' +
+          (i + 1) +
+          " 镜起的短片段</a>";
+    }
     const output = j.output || j.preview;
     const note =
       j.error ||
@@ -98,16 +76,42 @@ export function matchUI({ post, page, esc }) {
         if (work?.id)
           localStorage.setItem("shimu-notes:" + work.id, "#match=" + j.id);
       const historyKey = key + ":" + j.id;
-      if (!localStorage.getItem(historyKey))
-        localStorage.setItem(historyKey, j.name);
+      const currentName = localStorage.getItem(historyKey);
+      if (!currentName || currentName.startsWith(j.name))
+        localStorage.setItem(
+          historyKey,
+          taskTitle(j) + (currentName?.slice(j.name.length) || ""),
+        );
     } catch {}
-    $("#matchTop").innerHTML =
-      `<small>按原片换品　/　${j.duration.toFixed(2)} 秒　/　${count} 镜</small><h2>${esc(j.name)}</h2><b>${labels[state]}　·　换品 ${n}/${count}　·　视频 ${done}/${count}</b><progress max="${count * 2}" value="${n + done}"></progress><p>${esc(notice)}${j.requests ? " " + j.requests + " 段动态任务，连续动作按顺序生成。" : ""}</p>${j.review?.warnings?.length ? "<p role='alert'>" + (j.review.accepted ? "已接受差异" : "请核对下方标记") + " · " + j.review.warnings.map((w) => "第 " + w.index + " 镜 " + esc(w.reason)).join(" / ") + "</p>" : ""}<p>后台执行，可关页或返回复刻继续制作。每镜 3 个参考帧 · ${casting} · ${sound}</p>${note ? `<p role="alert">${esc(note)}</p>` : ""}<div class="matchActions">${controls}<a href="/media/${j.video}" target="_blank" rel="noopener">查看原片</a>${n === count && j.photos.length === 1 ? `<a href="/series.html?seed=${j.id}">旧版批量静帧预览 →</a>` : ""}</div>`;
-    if (output && $("#matchOutput video")?.dataset.id !== output.id)
-      $("#matchOutput").innerHTML =
-        `<video data-id="${output.id}" src="/media/${output.id}" controls playsinline></video><a download="${esc(output.name)}" href="/media/${output.id}">${j.output ? "下载成片" : "下载节奏预览"}</a>`;
-    storyboard($("#matchGrid"), matchNotes(j));
+    ui.render(j, controls, note);
+    const silentNote = output
+      ? output.silent
+        ? "本片无人声：Muse 未返回原声，配乐不会替代台词。"
+        : output.sound === "beat" && output.voice === false
+          ? "仅合成配乐，无人声台词。"
+          : output.sound === "natural" && output.voice
+            ? "点击播放器即可收听动作原声；浏览器可能拦截自动出声。"
+            : ""
+      : "";
+    const outBox = $("#matchOutput");
+    if (output && outBox.querySelector("video")?.dataset.id !== output.id)
+      outBox.innerHTML = `<video data-id="${output.id}" src="/media/${output.id}" controls playsinline></video><a download="${esc(output.name)}" href="/media/${output.id}">${j.output ? "下载成片" : "下载节奏预览"}</a><button type="button" class="link" data-replay>有声重播</button>${silentNote ? `<p role="note">${silentNote}</p>` : ""}`;
+    const replay = outBox.querySelector("[data-replay]");
+    if (replay && !replay.onclick)
+      replay.onclick = async () => {
+        const v = outBox.querySelector("video");
+        v.muted = false;
+        v.currentTime = 0;
+        try {
+          await v.play();
+        } catch {
+          replay.textContent = "请再点一次播放器，声音已开启";
+        }
+      };
   }
+  setInterval(() => {
+    if (!base.hidden) ui.tick();
+  }, 1000);
   async function refresh(op = "status") {
     if (busy || !current) return;
     const id = current;
@@ -120,8 +124,11 @@ export function matchUI({ post, page, esc }) {
       draw(j);
       if (active(j.state)) timer = setTimeout(() => refresh(), 5000);
     } catch (e) {
+      if (id !== current) return;
       $("#matchError").textContent =
-        e.message + " · 刷新页面查询原任务，不会重新提交。";
+        (e.message?.includes("<html") ? "当前网络无法访问工作台" : e.message) +
+        " · 暂时无法同步，下次只查状态，不会重新提交。";
+      timer = setTimeout(() => refresh(), 15000);
     } finally {
       busy = false;
       if (id !== current) refresh();
@@ -134,6 +141,7 @@ export function matchUI({ post, page, esc }) {
     page("match");
     history.replaceState(null, "", "#match=" + id);
     $("#matchOutput").innerHTML = "";
+    $("#matchError").textContent = "";
     $("#matchTop").textContent = "正在读取分镜…";
     $("#matchGrid").innerHTML = "";
     refresh();
@@ -147,7 +155,17 @@ export function matchUI({ post, page, esc }) {
       !confirm("将调用一次剧本模型检查连贯性，可能计费。继续？")
     )
       return;
-    const total = $("#matchGrid").querySelectorAll(".shotnote").length;
+    if (
+      op === "approve" &&
+      !confirm(
+        ui
+          .review()
+          .map((w) => "第 " + w.index + " 镜 · " + w.reason)
+          .join("\n") + "\n确认已核对并接受以上所有差异？",
+      )
+    )
+      return;
+    const total = ui.total();
     if (
       op === "prepare" &&
       !confirm(
@@ -160,7 +178,7 @@ export function matchUI({ post, page, esc }) {
       !confirm(
         "全片 " +
           total +
-          " 镜，连续短镜可共用一段，每段申请 5 秒，完成后用剧本模型核对接点。仅提交待生成镜头，明确失败后重试会重新计费。公网 HTTP 网关可能泄露密钥和素材。继续？",
+          " 镜，新任务使用 Muse Video 2.0，按原片节奏合并连续动作，每段申请 5–30 秒，旧任务沿用原设置。完成后用剧本模型核对接点。仅提交待生成镜头，明确失败后重试会重新计费。公网 HTTP 网关可能泄露密钥和素材。继续？",
       )
     )
       return;
@@ -178,14 +196,36 @@ export function matchUI({ post, page, esc }) {
   window.addEventListener("hashchange", () => {
     if (location.hash.startsWith("#match=")) open(location.hash.slice(7));
   });
-  return async (data) => {
+  return async (data, gateway) => {
     const j = await send({ op: "inspect", ...data });
+    const autoRun = !!gateway?.enabled;
+    const cost =
+      "将分析参考片、编辑最多 " +
+      Math.ceil(j.shots.length / 4) +
+      " 组图片并检查分镜。" +
+      (autoRun
+        ? "检查通过后自动生成，最多 " +
+          j.shots.length +
+          " 段 Muse 视频，每段 5–30 秒，完成后检查连贯性，按量计费。" +
+          (gateway.plain ? "公网 HTTP 传输可能暴露密钥和素材。" : "")
+        : "文字和图片可能计费，暂不调用 Muse。");
+    if (!confirm(cost + "请确认拥有素材与肖像使用授权，继续？")) return false;
     try {
       localStorage.setItem(
         key + ":" + j.id,
-        j.name + " · " + new Date().toLocaleString(),
+        taskTitle(j) + " · " + new Date().toLocaleString(),
       );
     } catch {}
-    open(j.id);
+    remember(j.id);
+    try {
+      localStorage.setItem("match-start:" + j.id, String(Date.now()));
+    } catch {}
+    try {
+      await send({ op: "prepare", id: j.id, autoRun });
+    } catch (e) {
+      open(j.id);
+      throw e;
+    }
+    return true;
   };
 }

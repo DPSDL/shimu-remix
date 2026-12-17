@@ -34,6 +34,7 @@ export function timeline(duration, points) {
       const frames = start + Math.round(((k + 1) * length) / n) - from;
       list.push({
         from,
+        detectedCut: i > 0 && k === 0,
         frames,
         keys: [from + 1, from + Math.floor(frames / 2), from + frames - 2],
       });
@@ -103,7 +104,12 @@ export async function inspect(input, h, persist = true) {
       model,
     "请选剧本模型并缩短商品资料",
   );
-  const cast = input.cast === "product" ? "product" : "original";
+  const cast =
+    input.director === true
+      ? "auto"
+      : input.cast === "product"
+        ? "product"
+        : "original";
   const sound = input.sound ?? (persist ? "beat" : "natural");
   ensure(["source", "beat", "natural"].includes(sound), "声音模式无效");
   const f = h.media(video);
@@ -156,6 +162,7 @@ export async function inspect(input, h, persist = true) {
     shots,
     duration,
     state: "quote",
+    videoModel: "muse-video-2.0",
     continuity: persist,
     cast,
     sound,
@@ -269,7 +276,7 @@ export async function prepare(
             j.brief,
             edited,
             "2×2",
-            j.cast,
+            j.intent || j.cast,
             context,
             guides,
           );
@@ -338,15 +345,24 @@ export async function prepare(
           segments: j.shots.map((s) => s.frames / 30),
           originalSound: true,
           cast: j.cast,
+          sound: j.sound,
           continuity: j.continuity,
+          cuts: j.shots.map((s) => s.detectedCut),
         },
         h.frame,
         strips,
         sourceOnly,
       );
+      if (j.cast === "auto" && j.continuity && !sourceOnly) {
+        ensure(result.intent, "没有识别素材用途");
+        j.intent = result.intent;
+        j.sound = j.intent.music ? "beat" : "natural";
+      }
       if (j.continuity) linkShots({ ...j, plan: result });
       j.plan = result;
-      j.requests = chains(j.shots).flat().length;
+      const groups = chains(j.shots, j).flat();
+      j.requests = groups.length;
+      j.requestSeconds = groups.map((g) => requestSeconds(j, g));
       await checkpoint(j);
     };
     await plan();
@@ -355,11 +371,22 @@ export async function prepare(
     await rm(dir, { recursive: true, force: true });
   }
 }
+function requestSeconds(j, g) {
+  return j.videoModel === "muse-video-2.0"
+    ? Math.max(5, Math.ceil(g.frames / 30))
+    : 5;
+}
 export async function animate(j, h, send = videoTask, persist = save) {
+  const shortError = (s) =>
+    "Muse 返回 " +
+    s.shortClip.duration +
+    " 秒，时长不足。已保留片段，未自动重试。";
+  const short = j.shots.find((s) => s.shortClip);
+  if (short) throw Error(shortError(short));
   let limited = false,
     abort = false;
   await pool(
-    chains(j.shots),
+    chains(j.shots, j),
     3,
     async (take) => {
       for (const group of take) {
@@ -380,12 +407,24 @@ export async function animate(j, h, send = videoTask, persist = save) {
               scene: true,
               frameMode:
                 j.ratio > 1.2 ? "16:9" : j.ratio > 0.85 ? "1:1" : "9:16",
-              seconds: 5,
+              seconds: requestSeconds(j, group),
+              videoModel: j.videoModel,
+              director: j.intent?.style === "story",
               brief:
-                "从首帧立即开始动作。保持同一主体、商品、环境及机位关系，在前" +
-                Math.min(5, (group.frames / 30) * 1.25).toFixed(2) +
-                "秒内完成核心动作，随后自然保持落幅。保持首帧角色身份与发型，保留配角反应和镜面关系。使用自然现场动作原声，不要额外旁白、配乐、文字和水印。商品：" +
-                j.brief,
+                (j.intent?.style === "story"
+                  ? "参考首帧建立人物和场景。保持角色服装、音色、视线、商品和手持状态连续，按剧情自然表演，在前"
+                  : "从首帧立即开始动作。保持同一主体、商品、环境及机位关系，在前") +
+                (j.videoModel === "muse-video-2.0"
+                  ? group.frames / 30
+                  : Math.min(5, (group.frames / 30) * 1.25)
+                ).toFixed(2) +
+                "秒内完成核心动作，随后自然保持落幅。保持首帧角色身份与发型，保留配角反应和镜面关系。" +
+                (j.sound === "source"
+                  ? "使用自然现场动作原声，不要额外旁白、配乐、文字和水印。"
+                  : "使用自然现场动作原声，出镜人物自然说出台词，不要额外旁白、配乐、文字和水印。") +
+                (j.intent
+                  ? "改编目标：" + j.intent.target
+                  : "商品：" + j.brief),
               action: groupAction(j, group),
             };
             if (!s.remote)
@@ -415,12 +454,25 @@ export async function animate(j, h, send = videoTask, persist = save) {
                 },
               });
               if (out.status === "succeeded") {
+                // Allow codec rounding, but never stretch a truncated generation over a long take.
+                if (
+                  j.videoModel === "muse-video-2.0" &&
+                  out.clip.duration + 2 / 30 < group.frames / 30
+                ) {
+                  s.shortClip = out.clip;
+                  s.failed = true;
+                  abort = true;
+                  for (const item of group.items) item.stage = "返回时长不足";
+                  await persist(j);
+                  throw Error(shortError(s));
+                }
                 let offset = 0;
                 for (const item of group.items) {
                   item.clip = {
                     ...out.clip,
                     offset,
                     groupFrames: group.frames,
+                    realtime: j.videoModel === "muse-video-2.0",
                   };
                   item.stage = "完成";
                   offset += item.frames;
@@ -573,6 +625,9 @@ export async function match(data, h) {
         j.shots.some((s) => !s.clip),
       "请先完成动态核对",
     );
+  const autoRun =
+    op === "prepare" && j.cast === "auto" && data.autoRun === true;
+  if (autoRun) ensure(museConfig().enabled, "Muse 暂不可用，请稍后继续");
   const priorState = j.state;
   if (op === "retry") {
     ensure(
@@ -581,6 +636,10 @@ export async function match(data, h) {
     );
     for (const s of j.shots.filter((s) => s.failed)) {
       s.token = randomUUID();
+      if (s.shortClip) {
+        (s.previousClips ??= []).push(s.shortClip);
+        delete s.shortClip;
+      }
       delete s.failed;
       delete s.remote;
       s.stage = "待重试";
@@ -628,9 +687,11 @@ export async function match(data, h) {
         const dynamic = j.shots.every((s) => s.clip);
         if (j.continuity && !(await audit(dynamic))) return;
         j.state = dynamic ? "checked" : "ready";
-        return;
+        if (!autoRun || dynamic || j.pause) return;
+        j.state = "generating";
+        await save(j);
       }
-      if (op === "generate" || op === "retry") {
+      if (autoRun || op === "generate" || op === "retry") {
         await animate(j, h);
         if (j.pause) {
           j.state = "paused";
@@ -702,7 +763,10 @@ export async function renderMatch(j, h, variant = 0, title = "") {
         args = ["-v", "error", "-y"];
       if (!clip) args.push("-loop", "1", "-framerate", "30");
       const rate = clip
-        ? playbackRate(clip.duration, (clip.groupFrames || s.frames) / 30)
+        ? Math.min(
+            clip.realtime ? 1 : 1.25,
+            playbackRate(clip.duration, (clip.groupFrames || s.frames) / 30),
+          )
         : 1;
       if (clip?.offset) args.push("-ss", String((clip.offset / 30) * rate));
       args.push(...h.input(h.media(clip?.id || s.anchor)));
@@ -804,18 +868,26 @@ export async function renderMatch(j, h, variant = 0, title = "") {
     const id = uid("mp4");
     await rename(out, h.media(id));
     const missing = j.shots.filter((s) => !s.clip).length;
+    const sound = j.sound || "natural";
+    const voice = j.shots.some((s) => s.clip?.audio);
+    // A still-frame preview with a music bed must not masquerade as voiced footage.
+    const silent = sound === "natural" && !voice;
     const name =
       j.name +
-      (j.sound === "beat"
-        ? " · 配乐"
-        : j.sound === "source"
+      (sound === "beat"
+        ? voice
+          ? " · 配乐"
+          : " · 配乐无人声"
+        : sound === "source"
           ? " · 原片音轨"
-          : "") +
+          : silent
+            ? " · 无声"
+            : "") +
       " · 高相似度" +
       (missing ? " · " + missing + " 镜静帧预览" : "") +
       ".mp4";
     return h.works.publish(
-      { id, name, frames, missing, sound: j.sound || "natural" },
+      { id, name, frames, missing, sound, voice, silent },
       { "x-work-name": encodeURIComponent(name), "x-work-ref": j.video },
     );
   } finally {

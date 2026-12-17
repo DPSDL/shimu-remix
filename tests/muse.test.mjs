@@ -32,6 +32,20 @@ test("逐镜图生视频传入参考图与比例，时长向上取整", () => {
   }
 });
 
+test("显式 muse-video-2.0 才切换模型；非法模型拒绝，省略仍旧版", () => {
+  const input = { action: "推近", brief: "保持一致", seconds: 25, scene: true };
+  assert.equal(makePayload(input, "jpg").model, "muse-video");
+  const v2 = makePayload({ ...input, videoModel: "muse-video-2.0" }, "jpg");
+  assert.equal(v2.model, "muse-video-2.0");
+  assert.equal(v2.duration, 25);
+  assert.equal(v2.size, "9:16");
+  assert.equal(v2.image, "jpg");
+  assert.throws(
+    () => makePayload({ ...input, videoModel: "muse-video-9" }, "jpg"),
+    /不支持的视频模型/,
+  );
+});
+
 test("区分 Muse 周额度、日额度和普通失败", () => {
   assert.equal(
     videoLimit("Muse: You’ve reached your weekly video generation limit."),

@@ -1,4 +1,3 @@
-import { startOrbit } from "./launch.mjs";
 const $ = (id) => document.getElementById(id);
 
 const files = { refs: [], products: [] };
@@ -6,12 +5,9 @@ let gateway;
 function update() {
   const n = files.refs.length * files.products.length;
   $("hint").textContent = n
-    ? files.refs.length +
-      " 条参考 × " +
-      files.products.length +
-      " 件商品 · 先看换品分镜和检查结果"
+    ? files.refs.length + " 条参考 × " + files.products.length + " 张照片"
     : "每个组合生成一条视频";
-  $("go").textContent = n ? "生成分镜 · " + n + " 条" : "开始批量复刻";
+  $("go").textContent = n ? "批量复刻 · " + n + " 条" : "开始批量复刻";
 }
 for (const kind of Object.keys(files)) {
   const field = $(kind),
@@ -42,7 +38,7 @@ for (const kind of Object.keys(files)) {
     el.src = url = URL.createObjectURL(items[0]);
     thumb.replaceChildren(el);
     caption.textContent =
-      (video ? "参考视频" : "商品图") + " × " + items.length + " · 更换";
+      (video ? "参考视频" : "照片") + " × " + items.length + " · 更换";
     update();
   }
   field.onchange = () => {
@@ -136,7 +132,7 @@ async function refresh() {
       !confirm(
         "提交 " +
           ready.reduce((n, j) => n + j.requests, 0) +
-          " 段 Muse 视频，每段 5 秒，每条成片另有一次模型检查，均可能计费。" +
+          " 段 Muse 视频，新任务按原片连续动作申请 5–30 秒，旧任务沿用原设置。每条成片另有一次模型检查，均可能计费。" +
           (gateway.plain ? "公网 HTTP 可能泄露密钥和素材。" : "") +
           "继续？",
       )
@@ -157,8 +153,10 @@ async function refresh() {
   )
     timer = setTimeout(refresh, 6000);
 }
-async function submitJobs(jobs, op) {
-  const res = await Promise.allSettled(jobs.map(({ id }) => api({ op, id })));
+async function submitJobs(jobs, op, autoRun = false) {
+  const res = await Promise.allSettled(
+    jobs.map(({ id }) => api({ op, id, autoRun })),
+  );
   const fail = res.filter((r) => r.status === "rejected");
   $("notice").hidden = false;
   $("notice").querySelector("span").textContent =
@@ -177,7 +175,7 @@ $("simple").onsubmit = async (e) => {
   $("error").textContent = "";
   if (!n || n > 36 || !model)
     return ($("error").textContent =
-      "请上传参考片、商品图并选择剧本模型。每批最多 36 条。");
+      "请上传参考片和照片，并确认制片模型可用。每批最多 36 条。");
   $("simple").inert = true;
   $("notice").hidden = true;
   try {
@@ -191,16 +189,11 @@ $("simple").onsubmit = async (e) => {
         op: "inspectBatch",
         video: ref.id,
         photos: products,
-        brief: $("title").value.trim(),
-        cast: $("cast").value,
-        sound: $("sound").value,
+        director: true,
         model,
         name: i + 1 + " · " + ref.name.slice(0, 36),
       });
       jobs.push(...group);
-      for (const j of group) localStorage["shimu-match:" + j.id] = j.name;
-      ids = jobs.map((j) => j.id);
-      localStorage[key] = JSON.stringify(ids);
     }
     if (
       !confirm(
@@ -211,11 +204,21 @@ $("simple").onsubmit = async (e) => {
           jobs.reduce((n, j) => n + Math.ceil(j.count / 4), 0) +
           " 次图片编辑、" +
           n +
-          " 次首帧检查，可能计费。请确认有素材与肖像授权。此步不调用 Muse。",
+          " 次首帧检查。" +
+          (gateway?.enabled
+            ? "检查通过后自动生成，最多 " +
+              jobs.reduce((sum, j) => sum + j.count, 0) +
+              " 段 Muse 视频，每段 5–30 秒，完成后检查连贯性。" +
+              (gateway.plain ? "公网 HTTP 可能泄露密钥与素材。" : "")
+            : "仅生成分镜。") +
+          "按量计费，请确认有素材与肖像授权。",
       )
     )
       return;
-    await submitJobs(jobs, "prepare");
+    for (const j of jobs) localStorage["shimu-match:" + j.id] = j.name;
+    ids = jobs.map((j) => j.id);
+    localStorage[key] = JSON.stringify(ids);
+    await submitJobs(jobs, "prepare", !!gateway?.enabled);
   } catch (e) {
     $("error").textContent = e.message;
   } finally {
@@ -225,20 +228,6 @@ $("simple").onsubmit = async (e) => {
   }
 };
 refresh();
-$("research").onclick = async () => {
-  if (!files.products.length) {
-    location.href = "/science.html";
-    return;
-  }
-  $("research").disabled = true;
-  try {
-    await startOrbit(files.products, $("model").value, $("stories"));
-  } catch (e) {
-    $("stories").textContent = e.message;
-  } finally {
-    $("research").disabled = false;
-  }
-};
 $("model").onchange = update;
 fetch("/models")
   .then((r) => r.json())

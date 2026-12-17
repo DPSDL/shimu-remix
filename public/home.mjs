@@ -1,9 +1,9 @@
 import { watchReport } from "./details.mjs";
-import { submit, monitor } from "./tasks.mjs";
+import { monitor } from "./tasks.mjs";
 import { matchUI } from "./match.mjs";
-import { labelShots, renderKinetic, templateName } from "./kinetic.mjs";
+import { renderKinetic, templateName } from "./kinetic.mjs";
 import { icon } from "./icons.mjs";
-import { remix } from "./remix.mjs";
+
 import { view } from "./model.mjs";
 const $ = (s) => document.querySelector(s);
 const esc = (s) =>
@@ -14,25 +14,13 @@ const esc = (s) =>
     .replaceAll('"', "&quot;");
 const fileUrl = (id) => "/media/" + encodeURIComponent(id);
 const get = (key) => JSON.parse(localStorage.getItem(key) || "[]");
-const samples = [
-  ["通勤耳机", "奶油白配色", "头戴式耳机"],
-  ["柑橘香水", "琥珀色瓶身", "球形瓶盖"],
-  ["复古跑鞋", "奶油白鞋面", "墨绿条纹"],
-];
-let demo = null,
-  ref = null,
+let ref = null,
   goods = [],
   urls = [],
   running = false;
 document
   .querySelectorAll("[data-icon]")
   .forEach((i) => (i.innerHTML = icon(i.dataset.icon)));
-$("#samples").innerHTML = samples
-  .map(
-    ([title], i) =>
-      `<button class="case" data-sample="${i}"><span class="photos"><span class="photo a${i}"></span><span class="photo b${i}"></span><i>${icon("chevron-right")}</i></span><span class="summary"><b>${title}</b><small>使用示例 ↗</small></span></button>`,
-  )
-  .join("");
 function page(id) {
   document
     .querySelectorAll("main>section")
@@ -97,7 +85,7 @@ async function showWorks() {
     ([...films.values()]
       .map(
         (f) =>
-          `<div class="record"><video controls playsinline preload="metadata" src="${fileUrl(f.id)}"></video><b>${esc(f.name)}</b><small>${f.created ? "云端 · " + esc(new Date(f.created).toLocaleString()) : esc(f.at)}</small><a href="${fileUrl(f.id)}" download="${esc(f.name)}">下载 MP4</a>${recordLink(f.id)}${f.ref ? `<a href="${fileUrl(f.ref)}" target="_blank" rel="noopener">查看原片</a>` : ""}</div>`,
+          `<div class="record"><video controls playsinline preload="metadata" src="${fileUrl(f.id)}"></video><b>${esc(f.name)}</b><small>${f.created ? "云端 · " + esc(new Date(f.created).toLocaleString()) : esc(f.at)}</small>${f.audit ? `<small role="note">审片版 · 待复核，画面问题见任务详情。${(f.auditIssues || []).map((w) => "第 " + w.index + " 镜：" + esc(w.reason)).join("；")}</small>` : ""}${f.silent || f.sound === "silent" ? '<small role="note">此成片无声，播放不会有人声。</small>' : f.sound === "beat" && f.voice === false ? '<small role="note">仅合成配乐，无人声台词。</small>' : f.missing ? `<small role="note">含 ${f.missing} 个静帧补位镜头。</small>` : ""}<a href="${fileUrl(f.id)}" download="${esc(f.name)}">下载 MP4</a>${recordLink(f.id)}${f.ref ? `<a href="${fileUrl(f.ref)}" target="_blank" rel="noopener">查看原片</a>` : ""}</div>`,
       )
       .join("") || (warning ? "" : "还没有成片，先上传一组素材试试。"));
 }
@@ -124,19 +112,13 @@ function preview() {
       ? ""
       : isVideo
         ? `<video src="${local(ref)}" playsinline controls preload="metadata"></video><div class="controls"><span>${esc(ref.name)}</span><button type="button" data-for="ref">更换</button><button type="button" data-clear="ref">移除</button></div>`
-        : `<div class="gallery">${goods.map((f, i) => `<div><img src="${local(f)}" alt="${esc(f.name)}"><button type="button" aria-label="删除商品图 ${i + 1}" data-remove="${i}">×</button></div>`).join("")}</div><div class="controls"><span>已选 ${goods.length} / 8 张</span>${goods.length < 8 ? `<button type="button" data-for="goods">${demo ? "换成自己的商品" : "继续添加"}</button>` : ""}<button type="button" data-clear="goods">移除全部</button></div>`;
+        : `<div class="gallery">${goods.map((f, i) => `<div><img src="${local(f)}" alt="${esc(f.name)}"><button type="button" aria-label="删除照片 ${i + 1}" data-remove="${i}">×</button></div>`).join("")}</div><div class="controls"><span>已选 ${goods.length} / 8 张</span>${goods.length < 8 ? `<button type="button" data-for="goods">继续添加</button>` : ""}<button type="button" data-clear="goods">移除全部</button></div>`;
   }
-}
-function discardDemo() {
-  if (!demo) return;
-  if ($("#product").value === demo[0]) $("#product").value = "";
-  if ($("#claims").value === demo.slice(1).join("，")) $("#claims").value = "";
-  demo = null;
 }
 function choose(kind, files) {
   if (!files.length || running) return;
   const video = kind === "ref";
-  if (files.length > (video ? 1 : demo ? 8 : 8 - goods.length))
+  if (files.length > (video ? 1 : 8 - goods.length))
     return message(
       video ? "一次只能上传一条参考视频" : "最多 8 张，先移除不需要的图片",
     );
@@ -151,10 +133,6 @@ function choose(kind, files) {
     return message("请检查文件格式，单文件须非空且不超过 320 MB");
   if (video) ref = files[0];
   else {
-    if (demo) {
-      discardDemo();
-      goods = [];
-    }
     goods.push(...files);
   }
   message();
@@ -196,69 +174,6 @@ async function upload(f, detect = false) {
   );
   return { ...data, name: f.name };
 }
-const png = (c) =>
-  new Promise((resolve, reject) =>
-    c.toBlob(
-      (b) => (b ? resolve(b) : reject(Error("图像编码失败"))),
-      "image/jpeg",
-      0.95,
-    ),
-  );
-const image = async (src) => {
-  const im = new Image();
-  im.src = src;
-  await im.decode();
-  return im;
-};
-function canvas(w, h) {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  return c;
-}
-async function example(i) {
-  const im = await image("/samples.png"),
-    [name, ...facts] = samples[i];
-  const side = im.width / 3;
-  const crop = (row, size, zoom = 1) => {
-    const c = canvas(size, size),
-      w = (side - 4) / zoom;
-    c.getContext("2d").drawImage(
-      im,
-      i * side + (side - w) / 2,
-      row * side + (side - w) / 2,
-      w,
-      w,
-      0,
-      0,
-      size,
-      size,
-    );
-    return c;
-  };
-  const photos = [crop(0, 512), crop(1, 512, 1.35), crop(1, 512)];
-  const data = photos.map((pic, n) => {
-    const c = canvas(360, 640),
-      g = c.getContext("2d");
-    g.drawImage(pic, -140, 0, 640, 640);
-    return { seconds: [2, 2.5, 2][n], overlay: c.toDataURL() };
-  });
-  const { id } = await post("/render", JSON.stringify(data));
-  const response = await fetch(fileUrl(id));
-  if (!response.ok) throw Error("示例视频读取失败");
-  ref = new File([await response.blob()], name + "示例.mp4", {
-    type: "video/mp4",
-  });
-  goods = [
-    new File([await png(photos[2])], name + ".jpg", { type: "image/jpeg" }),
-  ];
-  demo = samples[i];
-  $("#product").value = name;
-  $("#claims").value = facts.join("，");
-  $("details").open = true;
-  preview();
-  $("#maker").scrollIntoView({ block: "center", behavior: "smooth" });
-}
 function progress(labels, index) {
   $("#progress").textContent = labels[index];
   $("#progress").hidden = false;
@@ -285,7 +200,6 @@ async function job(fn) {
 }
 
 const modelChoice = $("#model");
-const motion = $("#motion");
 let gateway = {},
   paused = false;
 const pendingKey = "shimu-muse-job";
@@ -305,37 +219,6 @@ function resumeBanner() {
       x.p.shots.length +
       (x.remote ? " · " + x.remote : "");
 }
-const kinetic = () => ["auto", "slide", "palette"].includes(motion.value);
-function explain() {
-  $("#direction").hidden = motion.value !== "match";
-  $("#go").lastChild.textContent =
-    motion.value === "match" ? "拆解参考片" : "一键复刻";
-  if (motion.value === "match") {
-    $("#scope").textContent =
-      "先免费拆镜，再确认生成剧本和换品首帧。检查分镜后才调用 Muse。支持授权视频 1–60 秒、最多 24 镜。";
-    return;
-  }
-  const info = modelChoice.value
-    ? "关键帧、商品缩略图与文案发送至配置的 GPT 服务，按量计费。"
-    : "本机编排脚本。";
-  $("#scope").textContent =
-    info +
-    (kinetic()
-      ? "1–60 秒 · 后台生成动效和配乐，跟随参考片节拍，无稳定节拍时用内置节奏。"
-      : motion.value
-        ? "每镜向 Muse 提交商品图与描述，消耗额度，保留 Muse 原声。" +
-          (gateway.plain ? "当前网关为明文 HTTP。" : "")
-        : "后台合成无声图文样片。" +
-          (!gateway.enabled
-            ? gateway.plain
-              ? "选择 Muse 时需确认 HTTP 风险。"
-              : "Muse 未配置。"
-            : ""));
-}
-motion.onchange = () => {
-  if (!gateway.defaultVideo) localStorage.setItem("shimu-motion", motion.value);
-  explain();
-};
 $("#pause").onclick = () => {
   paused = true;
   $("#pause").textContent = "正在暂停，已提交的任务会继续执行";
@@ -421,40 +304,26 @@ async function loadModels() {
   try {
     const { models, muse } = await (await fetch("/models")).json();
     gateway = muse || {};
-    motion.disabled = false;
-    motion.querySelector('[value="match"]').disabled = !models.length;
-    motion.querySelector('[value="muse-video"]').disabled =
-      !gateway.enabled && !gateway.plain;
-    if (models.length) {
-      motion.value = "match";
-    } else if (gateway.defaultVideo && gateway.enabled) {
-      motion.value = "muse-video";
-    } else {
-      const previous = localStorage.getItem("shimu-motion");
-      if (
-        ["auto", "slide", "palette", ""].includes(previous) ||
-        (gateway.enabled && previous === "muse-video")
-      )
-        motion.value = previous;
-    }
-    for (const model of models) modelChoice.add(new Option(model, model));
+    if (!models?.length) throw Error();
+    for (const m of models) modelChoice.add(new Option(m, m));
     const saved = localStorage.getItem("shimu-model");
-    modelChoice.value =
-      saved === null ? models[0] || "" : models.includes(saved) ? saved : "";
-    if (motion.value === "match" && !modelChoice.value)
-      modelChoice.value = models[0];
-    explain();
-  } catch {
-    $("#scope").textContent = "无法读取模型配置，当前仅本机生成。";
-  } finally {
+    modelChoice.value = models.includes(saved)
+      ? saved
+      : models.includes("gpt-6.3-astra")
+        ? "gpt-6.3-astra"
+        : models[0];
     modelChoice.disabled = false;
+    $("#scope").textContent = gateway.enabled
+      ? ""
+      : "Muse 暂不可用，可先生成分镜";
     $("#go").disabled = false;
+    if (!gateway.enabled) $("#go").lastChild.textContent = "生成分镜";
+  } catch {
+    $("#scope").textContent = "暂无可用制片模型，请刷新重试";
   }
 }
-modelChoice.onchange = () => {
+modelChoice.onchange = () =>
   localStorage.setItem("shimu-model", modelChoice.value);
-  explain();
-};
 loadModels();
 function confirmTransport() {
   if (!gateway.enabled && !gateway.plain)
@@ -470,13 +339,7 @@ function confirmTransport() {
 }
 async function make() {
   const model = modelChoice.value;
-  if (motion.value === "match" && !model)
-    throw Error("高相似度复刻需要选择剧本模型");
-  const mode = motion.value;
-  const title = $("#product").value.trim(),
-    claims = $("#claims").value.trim();
-  const muse = mode === "muse-video";
-  if (muse) confirmTransport();
+  if (!model) throw Error("暂无可用制片模型");
   const steps = ["素材上传中，提交后即可关页", "提交后台任务"];
   progress(steps, 0);
   const [source, ...pics] = await Promise.all([
@@ -485,44 +348,22 @@ async function make() {
   ]);
   progress(steps, 1);
   const photos = pics.map((f) => f.id);
-  if (mode === "match")
-    return inspectMatch({
-      cast: $("#casting").value,
-      sound: $("#sound").value,
+  const submitted = await submit(
+    {
+      director: true,
       video: source.id,
       photos,
       model,
-      brief: [title, claims].filter(Boolean).join("，"),
-      name: title,
-    });
-  const count = remix(source, pics, title, claims).shots.length;
-  if (
-    muse &&
-    count > 5 &&
-    !confirm("将提交 " + count + " 个 Muse 镜头，按量计费。继续吗？")
-  )
-    return;
-  await submit({
-    video: source.id,
-    filename: source.name,
-    photos,
-    title,
-    claims,
-    model,
-    mode,
-    confirmed: count,
-    confirmPlain: !!gateway.plain,
-  });
-  $("#activity").hidden = false;
-  $("#activity span").textContent = "已提交，可关页或继续制作";
-  ref = null;
-  goods = [];
-  demo = null;
-  $("#product").value = "";
-  $("#claims").value = "";
-  preview();
-  refreshJobs();
-  if (!$("#create").hidden) window.scrollTo(0, 0);
+      name: ref.name.replace(/\.[^.]+$/, "").slice(0, 50),
+    },
+    gateway,
+  );
+  if (submitted) {
+    ref = null;
+    goods = [];
+    preview();
+    $("#lastMatch").textContent = "已提交后台，可关闭页面 · 查看进度 →";
+  }
 }
 async function generate(task, confirmed = false) {
   if (!confirmed) confirmTransport();
@@ -640,16 +481,35 @@ async function finish(p, steps, model) {
     ? `<p class="analysis"><b>${templateName(r.style)} · ${r.bpm} BPM · ${r.detected ? "参考片节拍" : "内置节奏"}</b><br>检测到 ${source.cuts.length} 段，按节拍编排为 ${shots.length} 镜。使用原创合成配乐，<button type="button" id="unmute" class="link">开启声音重播</button></p>`
     : "";
 
+  const voice = p.videoModel
+    ? p.shots.filter((s) => !s.clip?.filled && s.clip?.originalAudio).length
+    : 0;
+  const soundNote = p.rhythm
+    ? ""
+    : !p.videoModel
+      ? '<p role="note">此样片无声，仅图文编排。</p>'
+      : voice
+        ? '<p role="note">已静音自动播放，点击「开启 Muse 原声重播」收听；' +
+          voice +
+          " / " +
+          p.shots.length +
+          " 镜带原声。</p>"
+        : '<p role="alert">本片没有可用原声，仅有静音画面，配乐不会替代人声。</p>';
   const url = fileUrl(id);
   $("#result").innerHTML =
-    `<button data-page="create" class="link">← 返回换素材</button><div class="box"><video src="${url}" playsinline controls autoplay muted></video><div><small>${r ? templateName(r.style) : filled ? "商品图补齐预览" : p.videoModel ? "Muse Video 动态样片" : "图文样片"}　·　${source.duration.toFixed(1)} 秒　·　9:16</small><h2>${esc(p.name)}</h2>${summary || `<p>原片检测到 ${source.cuts.length} 段，${source.cuts.length !== shots.length ? "长镜头按时长等分，" : ""}使用 ${new Set(p.shots.map((s) => s.productIndex)).size} / ${pics.length} 张商品图，编排为 ${shots.length} 个镜头。点击分镜定位。</p>`}${model ? `<p class="analysis"><b>${esc(model)} · 抽取 ${p.adaptation.sampled.length} 帧</b><br>${esc(p.adaptation.summary)}${p.adaptation.warnings.length ? "　镜头 " + esc(p.adaptation.warnings.join("、")) + " 的字幕含未确认卖点，已留空。" : ""}</p>` : ""}<ol>${p.shots.map((s, n) => `<li><button data-time="${s.start}"><img width="42" height="42" src="${fileUrl(pics[s.productIndex].id)}" alt="商品图 ${s.productIndex + 1}"><small>${s.start.toFixed(1)}–${s.end.toFixed(1)}s</small>${esc(s.title)}　${esc(s.caption ?? s.line)}</button></li>`).join("")}</ol><p>${r ? "已按参考片节奏编排分镜并合成配乐。" : filled ? "Muse 成功 " + dynamic + " 镜，商品图静音补齐 " + filled + " 镜。请核对画面和声音。" : p.videoModel ? (p.shots.every((s) => s.clip.originalAudio) ? "已保留 Muse 原声音轨，请核对台词。" : "部分镜头没有返回原声音轨，请检查声音。") : model ? "已用 GPT 改编分镜和字幕。发布前请核对商品信息。" : "本机模板沿用剪辑节奏。"}</p>${!r && p.videoModel ? '<button type="button" id="unmute" class="link">开启 Muse 原声重播</button>' : ""}<a class="primary" download="${esc(name)}" href="${url}">下载样片 MP4</a><button type="button" class="secondary" data-page="works">我的作品</button><p id="warning"></p></div></div>`;
+    `<button data-page="create" class="link">← 返回换素材</button><div class="box"><video src="${url}" playsinline controls autoplay muted></video><div><small>${r ? templateName(r.style) : filled ? "商品图补齐预览" : p.videoModel ? "Muse Video 动态样片" : "图文样片"}　·　${source.duration.toFixed(1)} 秒　·　9:16</small><h2>${esc(p.name)}</h2>${summary || `<p>原片检测到 ${source.cuts.length} 段，${source.cuts.length !== shots.length ? "长镜头按时长等分，" : ""}使用 ${new Set(p.shots.map((s) => s.productIndex)).size} / ${pics.length} 张商品图，编排为 ${shots.length} 个镜头。点击分镜定位。</p>`}${model ? `<p class="analysis"><b>${esc(model)} · 抽取 ${p.adaptation.sampled.length} 帧</b><br>${esc(p.adaptation.summary)}${p.adaptation.warnings.length ? "　镜头 " + esc(p.adaptation.warnings.join("、")) + " 的字幕含未确认卖点，已留空。" : ""}</p>` : ""}<ol>${p.shots.map((s, n) => `<li><button data-time="${s.start}"><img width="42" height="42" src="${fileUrl(pics[s.productIndex].id)}" alt="商品图 ${s.productIndex + 1}"><small>${s.start.toFixed(1)}–${s.end.toFixed(1)}s</small>${esc(s.title)}　${esc(s.caption ?? s.line)}</button></li>`).join("")}</ol><p>${r ? "已按参考片节奏编排分镜并合成配乐。" : filled ? "Muse 成功 " + dynamic + " 镜，商品图静音补齐 " + filled + " 镜。请核对画面和声音。" : p.videoModel ? (p.shots.every((s) => s.clip.originalAudio) ? "已保留 Muse 原声音轨，请核对台词。" : "部分镜头没有返回原声音轨，请检查声音。") : model ? "已用 GPT 改编分镜和字幕。发布前请核对商品信息。" : "本机模板沿用剪辑节奏。"}</p>${soundNote}${!r && voice ? '<button type="button" id="unmute" class="link">开启 Muse 原声重播</button>' : ""}<a class="primary" download="${esc(name)}" href="${url}">下载样片 MP4</a><button type="button" class="secondary" data-page="works">我的作品</button><p id="warning"></p></div></div>`;
   try {
     if ($("#unmute"))
       $("#unmute").onclick = async () => {
         const v = $("#result video");
         v.muted = false;
         v.currentTime = 0;
-        await v.play();
+        try {
+          await v.play();
+        } catch {
+          $("#warning").textContent =
+            "浏览器拦截了播放，请再点一次播放按钮，声音已开启。";
+        }
       };
     localStorage.films = JSON.stringify(
       [
@@ -667,7 +527,7 @@ async function finish(p, steps, model) {
 $("#maker").onsubmit = (e) => {
   e.preventDefault();
   if (!ref || !goods.length) {
-    message(!ref ? "请先上传参考视频" : "请添加至少一张商品图");
+    message(!ref ? "请先上传参考视频" : "请上传商品图或人物照");
     return;
   }
   job(make);
@@ -681,24 +541,14 @@ document.addEventListener("click", (e) => {
   if (d.clear) {
     if (d.clear === "ref") ref = null;
     else {
-      discardDemo();
       goods = [];
     }
     preview();
   }
   if (d.remove !== undefined) {
     goods.splice(+d.remove, 1);
-    if (!goods.length) discardDemo();
+
     preview();
-  }
-  if (d.sample !== undefined) {
-    if (
-      (ref || goods.length || $("#product").value || $("#claims").value) &&
-      !confirm("用示例替换当前所选素材与文案？")
-    )
-      return;
-    progress(["准备示例视频和商品图"], 0);
-    job(() => example(+d.sample));
   }
   if (d.time !== undefined) {
     let v = $("#result video");
@@ -711,4 +561,4 @@ const refreshJobs = monitor(esc, showWorks);
 watchReport(post, page);
 if (location.hash === "#works") page("works");
 
-const inspectMatch = matchUI({ post, page, esc });
+const submit = matchUI({ post, page, esc });

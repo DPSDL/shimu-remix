@@ -58,7 +58,7 @@ export function mediaUrl(base, path) {
   return url;
 }
 export function makePayload(
-  { action, brief, seconds, scene, line, frameMode },
+  { action, brief, seconds, scene, line, frameMode, videoModel, director },
   image,
 ) {
   if (
@@ -72,13 +72,18 @@ export function makePayload(
     seconds > 360
   )
     throw Error("请检查分镜内容与时长");
+  // 仅显式选择 muse-video-2.0 才切换模型；省略仍旧版 muse-video。
+  if (videoModel !== undefined && videoModel !== "muse-video-2.0")
+    throw Error("不支持的视频模型");
   return {
-    model: "muse-video",
+    model: videoModel === "muse-video-2.0" ? "muse-video-2.0" : "muse-video",
     size: ["16:9", "1:1"].includes(frameMode) ? frameMode : "9:16",
     duration: Math.max(5, Math.ceil(seconds)),
     image,
     prompt: [
-      scene && frameMode
+      director===true && scene && videoModel==="muse-video-2.0"
+        ? "以附图作为剧情起点。自主安排同场景内的反打、人物反应与商品特写，保持空间关系、身份与连续动作，中文对白口型同步。禁止拼图、字幕、水印。"
+        : scene && frameMode
         ? "使用附图作首帧，保持人物身份、服装、机位与构图，按指定动作幅度连贯表演一个完整镜头。禁止字幕、拼图、切镜或增加人物，保留动作原声。"
         : scene
           ? "严格用附图作第一帧。竖屏 9:16 写实电影单镜头，保持身份、服装、背景和物品一致，细微自然连续运动，禁止切换场景、添加字幕和文字。"

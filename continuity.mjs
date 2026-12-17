@@ -18,6 +18,7 @@ export function linkShots(j) {
     const link = !same
       ? "scene"
       : p.link === "continue" &&
+          !s.detectedCut &&
           prev.cast === p.cast &&
           prev.product === p.product
         ? "continue"
@@ -33,15 +34,25 @@ export function linkShots(j) {
     };
   });
 }
-export function chains(shots) {
+export function chains(shots, j) {
+  const long = j?.videoModel === "muse-video-2.0";
   const result = [];
   for (const [index, s] of shots.entries()) {
-    if (!index || s.flow?.link !== "continue") result.push([]);
+    const prev = shots[index - 1]?.flow;
+    const reverse =
+      long &&
+      j.intent?.style === "story" &&
+      s.flow?.link === "cut" &&
+      prev?.scene === s.flow.scene;
+    if (!index || (!reverse && s.flow?.link !== "continue")) result.push([]);
     const take = result.at(-1);
     if (
       !take.length ||
-      take.at(-1).frames + s.frames > 150 ||
-      take.at(-1).items.length >= 3
+      take.at(-1).frames + s.frames > (long ? 900 : 150) ||
+      (long
+        ? groupAction(j, { ...take.at(-1), items: [...take.at(-1).items, s] })
+            .length > 2000
+        : take.at(-1).items.length >= 3)
     )
       take.push({ index, frames: 0, items: [] });
     const group = take.at(-1);
@@ -53,6 +64,24 @@ export function chains(shots) {
 export function groupAction(j, group) {
   const f = group.items[0].flow;
   const anchor = f ? "同一场景：" + f.setting + "。人物：" + f.cast + "。" : "";
+  if (j.intent?.style === "story") {
+    return (
+      anchor +
+      "按照剧情次序自然控制节奏，允许反打与特写，禁止念出动作说明。\n" +
+      group.items
+        .map((s, k) => {
+          const p = j.plan.shots[group.index + k];
+          return (
+            (s.flow?.link === "cut" ? "转至" : "") +
+            (s.flow?.cast || "") +
+            "：" +
+            p.action.slice(0, 260) +
+            (p.line ? " 台词：" + p.line : "")
+          );
+        })
+        .join("\n")
+    );
+  }
   let t = 0;
   return (
     anchor +
@@ -60,7 +89,11 @@ export function groupAction(j, group) {
       .map((s, k) => {
         const plan = j.plan.shots[group.index + k],
           start = t;
-        t += (s.frames / 30) * Math.min(1.25, 150 / group.frames);
+        t +=
+          (s.frames / 30) *
+          (j.videoModel === "muse-video-2.0"
+            ? 1
+            : Math.min(1.25, 150 / group.frames));
         return (
           start.toFixed(2) +
           "–" +
@@ -97,7 +130,10 @@ export function checkWarnings(list, count) {
 }
 export function clipTime(s, atEnd = false) {
   const c = s.clip;
-  const rate = Math.min(1.25, c.duration / ((c.groupFrames || s.frames) / 30));
+  const rate = Math.min(
+    c.realtime ? 1 : 1.25,
+    c.duration / ((c.groupFrames || s.frames) / 30),
+  );
   const t = (((c.offset || 0) + (atEnd ? s.frames - 1 : 0)) / 30) * rate;
   return Math.max(0, Math.min(c.duration - 0.08, t));
 }
