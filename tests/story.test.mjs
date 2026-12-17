@@ -1,0 +1,214 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { inspect, prepare, animate } from "../match.mjs";
+import { makePayload } from "../muse.mjs";
+import { bindPlan } from "../series.mjs";
+import { storyArc } from "../direction.mjs";
+
+const shots = [
+  {
+    index: 1,
+    title: "冲突开场",
+    source: "门口翻找",
+    action: "她翻遍口袋找不到钥匙，看向商品",
+    line: "钥匙又不见了？",
+    product: 1,
+    scene: 1,
+    link: "scene",
+    cast: "短发女生",
+    setting: "公寓门口",
+    startPose: "翻口袋",
+    endPose: "举起商品",
+  },
+  {
+    index: 2,
+    title: "实物证据反转",
+    source: "特写内侧",
+    action: "特写商品内袋，钥匙一抽即出",
+    line: "它有自己的位子。",
+    product: 1,
+    scene: 1,
+    link: "cut",
+    cast: "短发女生",
+    setting: "公寓门口",
+    startPose: "拉开内袋",
+    endPose: "钥匙在手",
+  },
+];
+const planFor = (line) => ({
+  summary: "找不到钥匙的冲突由商品内袋反转解决",
+  shots: [{ ...shots[0], line }],
+  warnings: [],
+  model: "gpt-test",
+  sampled: [1],
+});
+async function env(t) {
+  const dir = await mkdtemp(join(tmpdir(), "shimu-story-")),
+    cwd = process.cwd(),
+    old = global.fetch;
+  t.after(async () => {
+    global.fetch = old;
+    process.chdir(cwd);
+    await rm(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+  await mkdir(".data");
+  await writeFile(
+    ".env",
+    "OPENAI_API_KEY=test-key\nSHIMU_MODEL=gpt-test\nSHIMU_MODELS=gpt-test\n",
+  );
+  const video = randomUUID() + ".mp4",
+    photo = randomUUID() + ".jpg";
+  const h = {
+    media: (id) => ".data/" + id,
+    input: (p) => ["-i", p],
+    probe: async () => ({
+      format: { duration: 2 },
+      streams: [{ codec_type: "video" }, { codec_type: "audio" }],
+    }),
+    frame: async () => "data:image/jpeg;base64,x",
+    run: async (bin, args) => {
+      if (bin === "ffprobe")
+        return JSON.stringify({
+          streams: [{ width: 720, height: 1280, duration: 2, nb_frames: 60 }],
+        });
+      if (args.at(-1) === "-") return "";
+      await writeFile(args.at(-1).replace("%d", "1"), "fixture");
+      return "";
+    },
+  };
+  for (const f of [video, photo]) await writeFile(h.media(f), "fixture");
+  return { h, video, photo, bodies: [] };
+}
+function stubFetch(bodies, line) {
+  global.fetch = async (url, opts) => {
+    if (url.endsWith("/responses")) {
+      const body = JSON.parse(opts.body);
+      bodies.push(body);
+      return Response.json({
+        status: "completed",
+        output: [
+          {
+            content: [
+              { type: "output_text", text: JSON.stringify(planFor(line)) },
+            ],
+          },
+        ],
+      });
+    }
+    assert.ok(url.endsWith("/images/edits"));
+    bodies.push({ edit: opts.body.get("prompt") });
+    return Response.json({
+      data: [{ b64_json: Buffer.from("image").toString("base64") }],
+    });
+  };
+}
+test("单条：剧本请求含故事弧与台词规则，line 进入实际 Muse 请求体", async (t) => {
+  const { h, video, photo, bodies } = await env(t);
+  stubFetch(bodies, shots[0].line);
+  const j = await inspect(
+    { video, photos: [photo], model: "gpt-test", brief: "钥匙包", sound: "natural" },
+    h,
+  );
+  await prepare(j, h);
+  const planBody = bodies.find((b) => b.instructions);
+  assert.ok(planBody.instructions.includes(storyArc));
+  assert.match(planBody.instructions, /反转/);
+  assert.match(planBody.instructions, /line 是给视频原声使用/);
+  const requests = [];
+  await animate(
+    j,
+    h,
+    async (task) => {
+      requests.push(task);
+      return { status: "succeeded", clip: { id: "c.mp4", duration: 5, audio: true } };
+    },
+    async () => {},
+  );
+  assert.ok(requests.length >= 1);
+  const prompt = makePayload(requests[0], "img").prompt;
+  assert.ok(prompt.includes(shots[0].line), "台词必须进入 Muse 请求体");
+  assert.ok(prompt.includes("角色自然说出"));
+  assert.match(requests[0].brief, /出镜人物自然说出台词/);
+});
+test("原声模式尊重用户选择：line 全空且 Muse 不加台词指令", async (t) => {
+  const { h, video, photo, bodies } = await env(t);
+  stubFetch(bodies, "");
+  const j = await inspect(
+    { video, photos: [photo], model: "gpt-test", brief: "钥匙包", sound: "source" },
+    h,
+  );
+  await prepare(j, h);
+  const planBody = bodies.find((b) => b.instructions);
+  assert.match(planBody.instructions, /沿用原片音轨：line 一律留空/);
+  assert.ok(j.plan.shots.every((s) => s.line === ""));
+  const requests = [];
+  await animate(
+    j,
+    h,
+    async (task) => {
+      requests.push(task);
+      return { status: "succeeded", clip: { id: "c.mp4", duration: 5, audio: true } };
+    },
+    async () => {},
+  );
+  assert.doesNotMatch(requests[0].brief, /说出台词/);
+  assert.doesNotMatch(makePayload(requests[0], "img").prompt, /角色自然说出/);
+});
+test("批量绑定：不同事实两商品各绑各的证据，不串词、不污染模板、无事实安全降级", () => {
+  const template = {
+    summary: "{商品}被质疑后反转",
+    shots: [
+      { action: "她翻遍口袋，看向{商品}", line: "这{商品}行吗？" },
+      { action: "特写{证据}，一抽即出", line: "看这{证据}。" },
+      { action: " ordinary 商品词保持原样", line: "商品的普通词不动" },
+    ],
+  };
+  const a = bindPlan(template, { title: "钥匙包", facts: "内置独立钥匙袋，防滑底" });
+  const b = bindPlan(template, { title: "通勤耳机 · 奶油白", facts: "奶油白配色" });
+  const c = bindPlan(template, { title: "帆布鞋", facts: "" });
+  assert.equal(a.shots[1].action, "特写内置独立钥匙袋，一抽即出");
+  assert.equal(a.shots[1].line, "看这内置独立钥匙袋。");
+  assert.equal(b.shots[1].line, "看这奶油白配色。");
+  // No cross-contamination between products or back into the template.
+  assert.doesNotMatch(JSON.stringify(a), /奶油白|帆布鞋/);
+  assert.doesNotMatch(JSON.stringify(b), /钥匙袋|帆布鞋/);
+  assert.equal(template.shots[1].action, "特写{证据}，一抽即出");
+  // Ordinary word "商品" outside placeholders is never globally replaced.
+  assert.equal(a.shots[2].line, "商品的普通词不动");
+  assert.equal(a.shots[2].action, " ordinary 商品词保持原样");
+  // No facts: safe degrade, appearance only, explicit notice, no invented claims.
+  assert.equal(c.degraded, true);
+  assert.match(c.notice, /未提供已核实事实/);
+  assert.equal(c.shots[1].line, "看这帆布鞋的可见细节。");
+  assert.equal(a.degraded, false);
+  assert.doesNotMatch(JSON.stringify(c), /防滑|独立袋/);
+});
+test("智能导演从第二张提取主角，首帧检查后后台提交，多镜交给Muse，发现问题时先暂停",async t=>{
+ const {match}=await import("../match.mjs");
+ const {appendFile}=await import("node:fs/promises");
+ const {h,video,photo}=await env(t);
+ await appendFile(".env","MUSE_BASE_URL=https://mock.invalid/v1\nMUSE2API_KEY=test\n");
+ const calls=[],edits=[];let blocked=true;
+ global.fetch=async(url,options)=>{
+  if(url.endsWith("/images/edits")){
+   edits.push(options.body.get("prompt"));return Response.json({data:[{b64_json:"ZmFrZQ=="}]})
+  }
+  const body=JSON.parse(options.body);
+  if(url.endsWith("/videos")){calls.push(body);return Response.json({error:"mock stop"},{status:429})}
+  const data=body.text.format.name==="repair_region"?{left:0,top:0,right:1000,bottom:1000,sameLayout:false}:body.text.format.name==="continuity_check"?{warnings:blocked?[{index:1,reason:"主角不符"}]:[]}:{...planFor("钥匙去哪了"),intent:{roles:["product","person"],lead:2,style:"story",target:"替换钥匙包和女主",music:false}};
+  return Response.json({status:"completed",output:[{content:[{type:"output_text",text:JSON.stringify(data)}]}]});
+ };
+ for(const expected of ["review","paused"]){
+ const {id}=await match({op:"inspect",video,model:"gpt-test",photos:[photo,photo],director:true},h);
+ await match({op:"prepare",id,autoRun:true},h);
+ let j;
+ for(let n=0;n<100;n++){await new Promise(r=>setTimeout(r,15));j=await match({op:"status",id},h);if(["paused","review","ready"].includes(j.state))break}
+ assert.equal(j.state,expected,j.error);assert.equal(j.sound,"natural");assert.match(edits.at(-1),/IMAGE 3.*adult lead/);assert.equal(calls.length,blocked?0:1);blocked=false;
+ }
+ assert.equal(calls[0].model,"muse-video-2.0");assert.match(calls[0].prompt,/自主/);
+});

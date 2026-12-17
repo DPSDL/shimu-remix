@@ -184,6 +184,33 @@ async function create(input, h) {
   await persist(b);
   return b;
 }
+// Bind the shared neutral story template to one concrete product.
+// Only explicit {商品}/{证据} placeholders are substituted; ordinary words are
+// never globally replaced, and facts come solely from the user's verified text.
+export function bindPlan(plan, product) {
+  const short = product.title.split(/\s*[·|｜，,]/u)[0].trim();
+  const fact = (product.facts || "").split(/[，,。；;]/u)[0].trim();
+  const swap = (text) =>
+    typeof text === "string"
+      ? text
+          .replaceAll("{商品}", short)
+          .replaceAll("{证据}", fact || short + "的可见细节")
+      : text;
+  const shots = plan.shots.map((s) => ({
+    ...s,
+    action: swap(s.action),
+    line: swap(s.line),
+  }));
+  return {
+    ...plan,
+    summary: swap(plan.summary),
+    shots,
+    degraded: !fact,
+    notice: fact
+      ? ""
+      : "该商品未提供已核实事实：证据镜降级为外观展示，台词不提功能，请补充事实后再投放。",
+  };
+}
 async function produce(b, t, h) {
   const r = b.refs[t.ref],
     p = b.products[t.product],
@@ -199,6 +226,7 @@ async function produce(b, t, h) {
     photos: [],
     shots: src.shots.map((s) => ({ ...s })),
     name: p.title,
+    sound: "natural",
   };
   const saved = b.pairs[key] || [];
   job.shots.forEach((s, i) => (s.anchor = saved[i]));
@@ -220,7 +248,7 @@ async function produce(b, t, h) {
     await persist(b);
     job.photos = [p.id];
     job.brief = [p.title, p.facts].filter(Boolean).join("，");
-    job.plan = src.plan;
+    job.plan = bindPlan(src.plan, p);
     const checkpoint = async () => {
       b.pairs[key] = job.shots.map((s) => s.anchor || null);
       await persist(b);
@@ -229,6 +257,9 @@ async function produce(b, t, h) {
     await checkpoint();
   }
   if (b.pause && !t.output) return;
+  job.photos = [p.id];
+  job.brief = [p.title, p.facts].filter(Boolean).join("，");
+  job.plan = src.plan ? bindPlan(src.plan, p) : undefined;
   t.stage = "合成静帧预览";
   await persist(b);
   const result = await renderMatch(
@@ -238,6 +269,8 @@ async function produce(b, t, h) {
     t.opening,
   );
   t.output = result.id;
+  t.degraded = !!job.plan?.degraded;
+  t.notice = job.plan?.notice || "";
   t.state = "ready";
   delete t.stage;
 }
