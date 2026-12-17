@@ -87,7 +87,7 @@ export function stageInfo(j) {
     next = "可播放、下载成片，或选择任一镜头对照原片。";
   } else if (state === "review") {
     step = j.review?.dynamic ? 2 : 1;
-    title = "AI 复审未通过";
+    title = j.preview?.audit ? "审片版已生成，AI 复审未通过" : "AI 复审未通过";
     next = "已保留现有结果，未通过的镜头不会自动放行或重复提交视频。";
   } else if (state === "checked") {
     title = "视频核对完成";

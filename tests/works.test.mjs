@@ -35,3 +35,30 @@ test("云端作品只收录明确登记的成片，重启可读，上传和中�
   await rm(join(dir, id));
   assert.deepEqual(await lib.list(), []);
 });
+test("声音元数据随作品入库并可重启读取，旧记录不受影响", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "shimu-soundmeta-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, "works"));
+  const lib = library(dir),
+    id = randomUUID() + ".mp4",
+    ref = randomUUID() + ".mp4",
+    headers = {
+      "x-work-name": encodeURIComponent("批量静帧"),
+      "x-work-ref": ref,
+    };
+  for (const file of [ref, id]) await writeFile(join(dir, file), "test");
+  const out = await lib.publish(
+    { id, sound: "natural", voice: false, silent: true, missing: 2 },
+    headers,
+  );
+  assert.equal(out.saved, true);
+  const [work] = await library(dir).list();
+  assert.equal(work.sound, "natural");
+  assert.equal(work.voice, false);
+  assert.equal(work.silent, true);
+  assert.equal(work.missing, 2);
+  const plain = await lib.publish({ id }, headers);
+  assert.equal(plain.sound, undefined);
+  const [legacy] = await library(dir).list();
+  assert.equal(legacy.silent, undefined);
+});

@@ -131,3 +131,59 @@ test("部署后只取回已提交任务，不创建同组或下一组视频", as
   assert.equal(j.shots[0].clip.id, "saved");
   assert.equal(j.shots[1].clip, undefined);
 });
+test("连续长段动态复审抽查镜内四分点，镜号偏移保留", async (t) => {
+  const { checkContinuity } = await import("../ai.mjs");
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const cwd = process.cwd(),
+    old = global.fetch;
+  const dir = await mkdtemp(tmpdir() + "/shimu-qa-");
+  t.after(async () => {
+    process.chdir(cwd);
+    global.fetch = old;
+    await rm(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+  await writeFile(".env", "OPENAI_API_KEY=test\nSHIMU_MODEL=gpt-test\n");
+  global.fetch = async (url, o) => {
+    const b = JSON.parse(o.body);
+    assert.match(b.instructions, /实际视频使用连续长段/);
+    assert.doesNotMatch(b.input[0].content.at(-1).text, /检查原片画中画版式/);
+    return Response.json({
+      status: "completed",
+      output: [{ content: [{ type: "output_text", text: '{"warnings":[]}' }] }],
+    });
+  };
+  const frames = [];
+  const j = {
+    model: "gpt-test",
+    intent: { lead: 0, products: [], style: "story" },
+    photos: [],
+    shots: [
+      {
+        frames: 120,
+        anchor: "a",
+        clip: {
+          id: "v",
+          offset: 120,
+          groupFrames: 300,
+          duration: 10,
+          realtime: true,
+        },
+      },
+    ],
+  };
+  await checkContinuity(
+    j,
+    true,
+    async (id, t) => {
+      if (id === "v") frames.push(t);
+      return "image";
+    },
+    [{ index: 1, reason: "核对动作" }],
+  );
+  assert.equal(frames.length, 5);
+  assert.equal(frames[0], 4);
+  assert.ok(frames[2] > 5.9 && frames[2] < 6);
+  assert.ok(frames.at(-1) < 8);
+});

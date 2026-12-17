@@ -695,9 +695,8 @@ export async function match(data, h) {
       j.state = "checking";
       await save(j);
       const warnings =
-        !dynamic &&
         j.review?.warnings?.length &&
-        !j.review.dynamic &&
+        j.review.dynamic === dynamic &&
         !j.review.accepted
           ? j.review.warnings
           : await checkContinuity(j, dynamic, h.frame);
@@ -712,6 +711,11 @@ export async function match(data, h) {
         return false;
       }
       if (j.review.warnings.length) {
+        if (dynamic && !j.preview?.audit) {
+          j.state = "rendering";
+          await save(j);
+          j.preview = await encoding(() => renderMatch(j, h));
+        }
         j.state = "review";
         return false;
       }
@@ -736,9 +740,12 @@ export async function match(data, h) {
         const dynamic = j.shots.every((s) => s.clip);
         if (j.continuity && !(await audit(dynamic))) return;
         j.state = dynamic ? "checked" : "ready";
-        if (!autoRun || dynamic || j.pause) return;
-        j.state = "generating";
-        await save(j);
+        if (j.pause) return;
+        if (!dynamic) {
+          if (!autoRun) return;
+          j.state = "generating";
+          await save(j);
+        }
       }
       if (autoRun || op === "generate" || op === "retry") {
         await animate(j, h);
@@ -921,7 +928,13 @@ export async function renderMatch(j, h, variant = 0, title = "") {
     const voice = j.shots.some((s) => s.clip?.audio);
     // A still-frame preview with a music bed must not masquerade as voiced footage.
     const silent = sound === "natural" && !voice;
+    const audit =
+      !missing &&
+      j.review?.dynamic &&
+      !j.review.accepted &&
+      j.review.warnings.length > 0;
     const name =
+      (audit ? "审片版 · " : "") +
       j.name +
       (sound === "beat"
         ? voice
@@ -936,7 +949,16 @@ export async function renderMatch(j, h, variant = 0, title = "") {
       (missing ? " · " + missing + " 镜静帧预览" : "") +
       ".mp4";
     return h.works.publish(
-      { id, name, frames, missing, sound, voice, silent },
+      {
+        id,
+        name,
+        frames,
+        missing,
+        sound,
+        voice,
+        silent,
+        ...(audit ? { audit: true, auditIssues: j.review.warnings } : {}),
+      },
       { "x-work-name": encodeURIComponent(name), "x-work-ref": j.video },
     );
   } finally {

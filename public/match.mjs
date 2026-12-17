@@ -97,7 +97,7 @@ export function matchUI({ post, page, esc }) {
       : "";
     const outBox = $("#matchOutput");
     if (output && outBox.querySelector("video")?.dataset.id !== output.id)
-      outBox.innerHTML = `<video data-id="${output.id}" src="/media/${output.id}" controls playsinline></video><a download="${esc(output.name)}" href="/media/${output.id}">${j.output ? "下载成片" : "下载节奏预览"}</a><button type="button" class="link" data-replay>有声重播</button>${silentNote ? `<p role="note">${silentNote}</p>` : ""}`;
+      outBox.innerHTML = `<video data-id="${output.id}" src="/media/${output.id}" controls playsinline></video><a download="${esc(output.name)}" href="/media/${output.id}">${j.output ? "下载成片" : output.audit ? "下载审片版" : "下载节奏预览"}</a><button type="button" class="link" data-replay>有声重播</button>${silentNote ? `<p role="note">${silentNote}</p>` : ""}`;
     const replay = outBox.querySelector("[data-replay]");
     if (replay && !replay.onclick)
       replay.onclick = async () => {
