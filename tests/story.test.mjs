@@ -111,7 +111,13 @@ test("单条：剧本请求含故事弧与台词规则，line 进入实际 Muse 
   const { h, video, photo, bodies } = await env(t);
   stubFetch(bodies, shots[0].line);
   const j = await inspect(
-    { video, photos: [photo], model: "gpt-test", brief: "钥匙包", sound: "natural" },
+    {
+      video,
+      photos: [photo],
+      model: "gpt-test",
+      brief: "钥匙包",
+      sound: "natural",
+    },
     h,
   );
   await prepare(j, h);
@@ -125,7 +131,10 @@ test("单条：剧本请求含故事弧与台词规则，line 进入实际 Muse 
     h,
     async (task) => {
       requests.push(task);
-      return { status: "succeeded", clip: { id: "c.mp4", duration: 5, audio: true } };
+      return {
+        status: "succeeded",
+        clip: { id: "c.mp4", duration: 5, audio: true },
+      };
     },
     async () => {},
   );
@@ -139,7 +148,13 @@ test("原声模式尊重用户选择：line 全空且 Muse 不加台词指令", 
   const { h, video, photo, bodies } = await env(t);
   stubFetch(bodies, "");
   const j = await inspect(
-    { video, photos: [photo], model: "gpt-test", brief: "钥匙包", sound: "source" },
+    {
+      video,
+      photos: [photo],
+      model: "gpt-test",
+      brief: "钥匙包",
+      sound: "source",
+    },
     h,
   );
   await prepare(j, h);
@@ -152,7 +167,10 @@ test("原声模式尊重用户选择：line 全空且 Muse 不加台词指令", 
     h,
     async (task) => {
       requests.push(task);
-      return { status: "succeeded", clip: { id: "c.mp4", duration: 5, audio: true } };
+      return {
+        status: "succeeded",
+        clip: { id: "c.mp4", duration: 5, audio: true },
+      };
     },
     async () => {},
   );
@@ -168,8 +186,14 @@ test("批量绑定：不同事实两商品各绑各的证据，不串词、不�
       { action: " ordinary 商品词保持原样", line: "商品的普通词不动" },
     ],
   };
-  const a = bindPlan(template, { title: "钥匙包", facts: "内置独立钥匙袋，防滑底" });
-  const b = bindPlan(template, { title: "通勤耳机 · 奶油白", facts: "奶油白配色" });
+  const a = bindPlan(template, {
+    title: "钥匙包",
+    facts: "内置独立钥匙袋，防滑底",
+  });
+  const b = bindPlan(template, {
+    title: "通勤耳机 · 奶油白",
+    facts: "奶油白配色",
+  });
   const c = bindPlan(template, { title: "帆布鞋", facts: "" });
   assert.equal(a.shots[1].action, "特写内置独立钥匙袋，一抽即出");
   assert.equal(a.shots[1].line, "看这内置独立钥匙袋。");
@@ -188,27 +212,105 @@ test("批量绑定：不同事实两商品各绑各的证据，不串词、不�
   assert.equal(a.degraded, false);
   assert.doesNotMatch(JSON.stringify(c), /防滑|独立袋/);
 });
-test("智能导演从第二张提取主角，首帧检查后后台提交，多镜交给Muse，发现问题时先暂停",async t=>{
- const {match}=await import("../match.mjs");
- const {appendFile}=await import("node:fs/promises");
- const {h,video,photo}=await env(t);
- await appendFile(".env","MUSE_BASE_URL=https://mock.invalid/v1\nMUSE2API_KEY=test\n");
- const calls=[],edits=[];let blocked=true;
- global.fetch=async(url,options)=>{
-  if(url.endsWith("/images/edits")){
-   edits.push(options.body.get("prompt"));return Response.json({data:[{b64_json:"ZmFrZQ=="}]})
+test("智能导演从第二张提取主角，首帧检查后后台提交，多镜交给Muse，只重画差异并复审，通过后自动提交", async (t) => {
+  const { match } = await import("../match.mjs");
+  const { appendFile } = await import("node:fs/promises");
+  const { h, video, photo } = await env(t);
+  await appendFile(
+    ".env",
+    "MUSE_BASE_URL=https://mock.invalid/v1\nMUSE2API_KEY=test\n",
+  );
+  const calls = [],
+    edits = [];
+  let blocked = true,
+    checks = 0;
+  global.fetch = async (url, options) => {
+    if (url.endsWith("/images/edits")) {
+      edits.push(options.body.get("prompt"));
+      return Response.json({ data: [{ b64_json: "ZmFrZQ==" }] });
+    }
+    const body = JSON.parse(options.body);
+    if (url.endsWith("/videos")) {
+      calls.push(body);
+      return Response.json({ error: "mock stop" }, { status: 429 });
+    }
+    const data =
+      body.text.format.name === "repair_region"
+        ? { left: 0, top: 0, right: 1000, bottom: 1000, sameLayout: false }
+        : body.text.format.name === "continuity_check"
+          ? {
+              warnings:
+                ++checks === 1 || blocked
+                  ? [{ index: 1, reason: "主角不符" }]
+                  : [],
+            }
+          : {
+              ...planFor("钥匙去哪了"),
+              intent: {
+                roles: blocked ? ["product", "person"] : ["both"],
+                lead: blocked ? 2 : 1,
+                style: "story",
+                target: "替换钥匙包和女主",
+                music: false,
+              },
+            };
+    return Response.json({
+      status: "completed",
+      output: [
+        { content: [{ type: "output_text", text: JSON.stringify(data) }] },
+      ],
+    });
+  };
+  for (const expected of ["review", "paused"]) {
+    checks = 0;
+    const { id } = blocked
+      ? await match(
+          {
+            op: "inspect",
+            video,
+            model: "gpt-test",
+            photos: [photo, photo],
+            director: true,
+          },
+          h,
+        )
+      : (
+          await match(
+            {
+              op: "inspectBatch",
+              video,
+              model: "gpt-test",
+              photos: [photo],
+              director: true,
+            },
+            h,
+          )
+        )[0];
+    await match({ op: "prepare", id, autoRun: true }, h);
+    let j;
+    for (let n = 0; n < 100; n++) {
+      await new Promise((r) => setTimeout(r, 15));
+      j = await match({ op: "status", id }, h);
+      if (["paused", "review", "ready"].includes(j.state)) break;
+    }
+    assert.equal(j.state, expected, j.error);
+    assert.equal(j.sound, "natural");
+    assert.match(
+      edits.at(-1),
+      blocked ? /IMAGE 3.*adult lead/ : /IMAGE 2.*adult lead/,
+    );
+    assert.equal(calls.length, blocked ? 0 : 1);
+    assert.equal(checks, blocked ? 3 : 2);
+    assert.deepEqual(
+      j.repairs.map((a) => a.status),
+      blocked ? ["rejected", "rejected"] : ["passed"],
+    );
+    if (!blocked) {
+      assert.equal(j.shots[0].anchor, j.repairs[0].anchor);
+      assert.equal(j.preflight.warnings.length, 0);
+    }
+    blocked = false;
   }
-  const body=JSON.parse(options.body);
-  if(url.endsWith("/videos")){calls.push(body);return Response.json({error:"mock stop"},{status:429})}
-  const data=body.text.format.name==="repair_region"?{left:0,top:0,right:1000,bottom:1000,sameLayout:false}:body.text.format.name==="continuity_check"?{warnings:blocked?[{index:1,reason:"主角不符"}]:[]}:{...planFor("钥匙去哪了"),intent:{roles:["product","person"],lead:2,style:"story",target:"替换钥匙包和女主",music:false}};
-  return Response.json({status:"completed",output:[{content:[{type:"output_text",text:JSON.stringify(data)}]}]});
- };
- for(const expected of ["review","paused"]){
- const {id}=await match({op:"inspect",video,model:"gpt-test",photos:[photo,photo],director:true},h);
- await match({op:"prepare",id,autoRun:true},h);
- let j;
- for(let n=0;n<100;n++){await new Promise(r=>setTimeout(r,15));j=await match({op:"status",id},h);if(["paused","review","ready"].includes(j.state))break}
- assert.equal(j.state,expected,j.error);assert.equal(j.sound,"natural");assert.match(edits.at(-1),/IMAGE 3.*adult lead/);assert.equal(calls.length,blocked?0:1);blocked=false;
- }
- assert.equal(calls[0].model,"muse-video-2.0");assert.match(calls[0].prompt,/自主/);
+  assert.equal(calls[0].model, "muse-video-2.0");
+  assert.match(calls[0].prompt, /自主/);
 });
