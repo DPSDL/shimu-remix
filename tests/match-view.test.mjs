@@ -33,6 +33,6 @@ test("参考帧、剧本、分镜和成片分开计数", () => {
 });
 test("暂停与待确认状态不能显示为正常生成", () => {
   assert.match(stageInfo({ ...base, state: "paused" }).title, /暂停/);
-  assert.match(stageInfo({ ...base, state: "review" }).title, /核对|确认/);
+  assert.match(stageInfo({ ...base, state: "review" }).title, /复审未通过/);
   assert.match(stageInfo({ ...base, pause: true }).title, /暂停/);
 });

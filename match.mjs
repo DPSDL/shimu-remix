@@ -1,3 +1,4 @@
+import { repairShots } from "./repair.mjs";
 import { checkContinuity } from "./ai.mjs";
 import { limit } from "./queue.mjs";
 import { chains, linkShots, groupAction, nextSeed } from "./continuity.mjs";
@@ -376,7 +377,13 @@ function requestSeconds(j, g) {
     ? Math.max(5, Math.ceil(g.frames / 30))
     : 5;
 }
-export async function animate(j, h, send = videoTask, persist = save) {
+export async function animate(
+  j,
+  h,
+  send = videoTask,
+  persist = save,
+  pollOnly = false,
+) {
   const shortError = (s) =>
     "Muse 返回 " +
     s.shortClip.duration +
@@ -395,6 +402,7 @@ export async function animate(j, h, send = videoTask, persist = save) {
           i = group.index;
         if (s.failed) return;
         if (s.clip) continue;
+        if (pollOnly && !s.remote) continue;
         await dispatch(async () => {
           if (j.pause || limited || abort) return;
           try {
@@ -427,6 +435,18 @@ export async function animate(j, h, send = videoTask, persist = save) {
                   : "商品：" + j.brief),
               action: groupAction(j, group),
             };
+            if (!s.remote && j.repairs?.length) {
+              const cues = group.items.flatMap((item, k) =>
+                j.repairs.some(
+                  (a) => a.index === i + k + 1 && a.status === "passed",
+                )
+                  ? [`段内第${k + 1}镜起始动作：${item.flow.start}。`]
+                  : [],
+              );
+              task.brief += cues
+                .join("")
+                .slice(0, Math.max(0, 2000 - task.brief.length));
+            }
             if (!s.remote)
               for (const item of group.items) {
                 item.prompt = makePayload(task, "").prompt;
@@ -572,14 +592,12 @@ export async function match(data, h) {
   if (["planning", "generating", "rendering", "checking"].includes(j.state))
     j.state = "paused";
   if (op === "status" || op === "pause" || j.state === "done") return j;
-  if (op === "approve") {
-    ensure(j.state === "review" && j.review?.warnings?.length, "无待确认项");
-    j.review.accepted = true;
-    if (!j.review.dynamic) j.preflight = j.review;
-    j.state = j.review.dynamic ? "checked" : "ready";
-    await save(j);
-    return j;
-  }
+  if (op === "collect")
+    ensure(
+      j.state === "paused" &&
+        j.shots.some((s) => s.remote && !s.failed && !s.clip),
+      "没有待取回的视频",
+    );
   if (op === "finish")
     ensure(
       j.state === "checked" && j.shots.every((s) => s.clip),
@@ -587,7 +605,11 @@ export async function match(data, h) {
     );
   if (op === "audit")
     ensure(
-      j.continuity && j.state === "paused" && j.shots.every((s) => s.anchor),
+      j.continuity &&
+        ["paused", "review"].includes(j.state) &&
+        j.shots.every((s) => s.anchor) &&
+        (j.shots.every((s) => s.clip) ||
+          j.shots.every((s) => !s.clip && !s.remote)),
       "尚未完成分镜",
     );
   if (["retry", "generate"].includes(op)) {
@@ -606,7 +628,15 @@ export async function match(data, h) {
     ensure(museConfig().enabled, "需启用 Muse 网关");
   }
   ensure(
-    ["prepare", "generate", "preview", "retry", "finish", "audit"].includes(op),
+    [
+      "prepare",
+      "generate",
+      "preview",
+      "retry",
+      "finish",
+      "audit",
+      "collect",
+    ].includes(op),
     "操作无效",
   );
   const ready = j.plan && j.shots.every((s) => s.anchor);
@@ -664,10 +694,24 @@ export async function match(data, h) {
     const audit = async (dynamic) => {
       j.state = "checking";
       await save(j);
-      const warnings = await checkContinuity(j, dynamic, h.frame);
+      const warnings =
+        !dynamic &&
+        j.review?.warnings?.length &&
+        !j.review.dynamic &&
+        !j.review.accepted
+          ? j.review.warnings
+          : await checkContinuity(j, dynamic, h.frame);
       j.review = { warnings, dynamic, accepted: false };
       if (!dynamic) j.preflight = j.review;
       if (warnings.length) {
+        await save(j);
+        await repairShots(j, h, save);
+      }
+      if (j.pause) {
+        j.state = "paused";
+        return false;
+      }
+      if (j.review.warnings.length) {
         j.state = "review";
         return false;
       }
@@ -675,6 +719,11 @@ export async function match(data, h) {
     };
     try {
       if (j.pause) {
+        j.state = "paused";
+        return;
+      }
+      if (op === "collect") {
+        await animate(j, h, videoTask, save, true);
         j.state = "paused";
         return;
       }

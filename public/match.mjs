@@ -27,13 +27,15 @@ export function matchUI({ post, page, esc }) {
     let controls = "";
     if (state === "quote" || (state === "paused" && (!j.plan || n < count)))
       controls = action("prepare", n ? "继续关键帧换品" : "生成剧本与分镜");
-    else if (state === "review") controls = action("approve", "接受全部差异");
+    else if (state === "review") controls = action("audit", "AI 重新检查");
     else if (state === "checked")
       controls = action("finish", "合成已核对的片段");
     else if (
       state === "paused" &&
       j.continuity &&
-      (!j.preflight || done === count)
+      (!j.preflight ||
+        (j.preflight.warnings.length && !j.preflight.accepted) ||
+        done === count)
     )
       controls = action("audit", "重新检查连贯性");
     else if (["ready", "partial", "paused"].includes(state)) {
@@ -45,7 +47,7 @@ export function matchUI({ post, page, esc }) {
       else
         controls = action(
           "generate",
-          state === "ready" ? "确认分镜，开始生成" : "继续未完成镜头",
+          state === "ready" ? "生成视频" : "继续未完成镜头",
         );
       if (!j.preview || j.preview.missing !== count - done)
         controls += action("preview", "先看节奏预览 · 不调用 Muse");
@@ -152,16 +154,8 @@ export function matchUI({ post, page, esc }) {
     const op = btn.dataset.op;
     if (
       op === "audit" &&
-      !confirm("将调用一次剧本模型检查连贯性，可能计费。继续？")
-    )
-      return;
-    if (
-      op === "approve" &&
       !confirm(
-        ui
-          .review()
-          .map((w) => "第 " + w.index + " 镜 · " + w.reason)
-          .join("\n") + "\n确认已核对并接受以上所有差异？",
+        "AI 将重新检查。未通过的分镜每镜累计最多修图两次，可能计费，不重发视频。继续？",
       )
     )
       return;
@@ -202,7 +196,7 @@ export function matchUI({ post, page, esc }) {
     const cost =
       "将分析参考片、编辑最多 " +
       Math.ceil(j.shots.length / 4) +
-      " 组图片并检查分镜。" +
+      " 组图片并检查分镜。有差异的分镜每镜最多额外修图两次并复审，按量计费。" +
       (autoRun
         ? "检查通过后自动生成，最多 " +
           j.shots.length +

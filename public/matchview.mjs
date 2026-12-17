@@ -68,7 +68,11 @@ export function stageInfo(j) {
     next =
       clips === count
         ? "检查镜头衔接，通过后合成成片。"
-        : "正在检查人物、商品与场景，发现差异会停下请你核对。";
+        : "AI 自动检查人物、商品和动作，仅修复有差异的分镜。";
+    if (j.review?.warnings?.length && !j.review.dynamic) {
+      title = "AI 正在修复与复审分镜";
+      next = "仅处理标记的镜头，每镜最多修复两次。通过后继续原计划。";
+    }
   } else if (state === "generating") {
     title = "正在生成视频";
     next = "全部镜头生成后，先检查衔接，再合成成片。";
@@ -83,21 +87,21 @@ export function stageInfo(j) {
     next = "可播放、下载成片，或选择任一镜头对照原片。";
   } else if (state === "review") {
     step = j.review?.dynamic ? 2 : 1;
-    title = "有差异待核对";
-    next = "点击下方问题定位镜头，核对无误后再接受差异。";
+    title = "AI 复审未通过";
+    next = "已保留现有结果，未通过的镜头不会自动放行或重复提交视频。";
   } else if (state === "checked") {
     title = "视频核对完成";
     next = "可以合成已核对的视频。";
   } else if (state === "ready") {
     title = "分镜已就绪";
-    next = "确认效果后生成视频，或先看节奏预览。";
+    next = "可生成视频，或先看节奏预览。";
   } else if (state === "quote") {
     title = "已识别原片切点";
     next = "下一步分析剧情并绘制分镜，确认前不会调用 Muse。";
   } else {
     title = state === "partial" ? "部分镜头生成失败" : "制作已暂停";
     tone = j.error || state === "partial" ? "error" : "wait";
-    next = "已有结果已保留，请核对当前进度后继续。";
+    next = "已保留已有结果，可从当前进度继续。";
   }
   if (running) {
     tone = "live";
@@ -140,6 +144,7 @@ function header(j, p, controls, note) {
     ["合成导出", null, ""],
   ];
   const warnings = j.review?.warnings || [];
+  const repaired = j.repairs?.filter((a) => a.status === "passed") || [];
   return `<div class="mv-heading"><div><div class="mv-kicker">${icon("clapperboard")} 智能复刻 <span>/</span> ${esc(taskTitle(j))}</div>
  <h2 role="status" class="${tone}"><i></i>${title}</h2><p>${next}</p></div>
  <div class="mv-cta"><div>${jump(url(j.video), icon("play") + "查看原片", "mv-original")}${controls}</div>
@@ -162,7 +167,8 @@ function header(j, p, controls, note) {
    })
    .join("")}</ol>
  <div class="mv-meta"><span>${j.duration.toFixed(2)} 秒　·　${count} 镜${j.requests ? "　·　" + "计划 " + j.requests + " 段视频" : ""}</span><span id="mvSync"></span></div>
- ${warnings.length ? `<div class="mv-warnings">${j.review.accepted ? "已接受差异" : "需要核对"}${warnings.map((w) => `<button data-focus-shot="${w.index - 1}" title="${esc(w.reason)}">第 ${w.index} 镜 ↗</button>`).join("")}</div>` : ""}
+ ${repaired.length ? `<div class="mv-warnings">AI 修复通过${repaired.map((a) => `<button data-focus-shot="${a.index - 1}" title="${esc(a.reason)}">第 ${a.index} 镜 ↗</button>`).join("")}</div>` : ""}
+ ${warnings.length ? `<div class="mv-warnings">${j.review.accepted ? "已接受差异" : "AI 发现差异"}${warnings.map((w) => `<button data-focus-shot="${w.index - 1}" title="${esc(w.reason)}">第 ${w.index} 镜 ↗</button>`).join("")}</div>` : ""}
  ${note ? `<p role="alert">${esc(note)}</p>` : ""}`;
 }
 function assets(j, n) {
@@ -199,7 +205,7 @@ function list(j, n, i) {
       const status = shotStatus(j, k);
       const warn = !j.review?.accepted && s.warning;
       return `<button type="button" data-shot="${k}" aria-pressed="${k === i}" class="${warn || status === "未成功" ? "wait" : s.clip ? "ok" : s.anchor ? "live" : ""}">
- <b>${pad(k + 1)}</b><span><strong>${esc(s.title || time(s.start))}</strong><small>${s.title ? time(s.start) : (s.end - s.start).toFixed(2) + " 秒"} · ${warn ? "待核对" : status}</small></span><i></i></button>`;
+ <b>${pad(k + 1)}</b><span><strong>${esc(s.title || time(s.start))}</strong><small>${s.title ? time(s.start) : (s.end - s.start).toFixed(2) + " 秒"} · ${warn ? "存在差异" : status}</small></span><i></i></button>`;
     })
     .join("");
 }
@@ -220,7 +226,7 @@ function focus(j, n, i) {
  <div class="mv-refhead"><h4>原片参考帧</h4>${original}</div>
  <div class="mv-frames">${s.strip ? jump(url(s.strip), `<span>首帧</span><span>中帧</span><span>尾帧</span><img src="${url(s.strip)}" alt="第 ${i + 1} 镜首、中、尾三帧">`, "mv-strip") : '<p class="mv-empty">参考帧提取后会显示在这里，也可以先播放原片此段。</p>'}
  ${s.anchor ? jump(url(s.anchor), `<span>改编首帧 ↗</span><img src="${url(s.anchor)}" alt="改编首帧">`, "mv-anchor") : ""}</div>
- ${s.warning ? `<p class="mv-warning">${j.review.accepted ? "已核对" : "请核对"} · ${esc(s.warning)}</p>` : ""}
+ ${s.warning ? `<p class="mv-warning">${j.review.accepted ? "已核对" : "AI 检出"} · ${esc(s.warning)}</p>` : ""}
  ${n.warnings?.includes(i + 1) ? '<p class="mv-warning">卖点缺少依据，已隐藏对应台词。</p>' : ""}
  ${
    s.action

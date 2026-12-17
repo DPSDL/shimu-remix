@@ -18,13 +18,14 @@
         >
         <a class="tab" href="/">爆款复刻</a
         ><a class="tab active" href="/factory.html">批量复刻</a>
+        <a class="tab" href="/science.html">外星人科普</a>
         <a class="tab" href="/#works">我的作品</a>
       </nav>
     </header>
     <main>
       <section class="hero">
         <h1>多组素材，<span>批量复刻</span></h1>
-        <p>先核对人物、场景和动作，再批量生成通过检查的短片。</p>
+        <p>每张照片搭配每条参考视频，分别生成一条短片</p>
       </section>
       <form id="simple">
         <div class="drops">
@@ -47,44 +48,12 @@
               multiple
               accept=".jpg,.jpeg,.png,.webp"
             /><span class="thumb" id="pictures">＋</span
-            ><strong>上传商品图</strong
-            ><small>每张图作为一件商品，可多选</small></label
+            ><strong>上传商品图或人物照</strong
+            ><small>每张图独立复刻</small></label
           >
         </div>
-        <div class="bar">
-          <label
-            >主角
-            <select id="cast">
-              <option value="product">优先商品图模特</option>
-              <option value="original">原片人物</option>
-            </select></label
-          >
-          <label
-            >声音
-            <select id="sound">
-              <option value="beat">节奏配乐</option>
-              <option value="source">原片声音</option>
-              <option value="natural">现场原声</option>
-            </select></label
-          >
-        </div>
-        <details>
-          <summary>更多设置 ＋</summary>
-          <div class="extra">
-            <label
-              >剧本模型
-              <select id="model">
-                <option value="">请选择剧本模型</option>
-              </select></label
-            ><input
-              id="title"
-              maxlength="24"
-              placeholder="商品名称（选填）"
-              aria-label="商品名称"
-            /><a href="/advanced.html">高级批次与旧记录</a>
-          </div>
-        </details>
         <div class="bar submit">
+          <label>制片模型 <select id="model"></select></label>
           <span id="hint"></span
           ><button class="primary" id="go">开始批量复刻</button>
         </div>
@@ -100,18 +69,7 @@
         </div>
         <div id="jobs"></div>
       </section>
-      <section id="science">
-        <div class="bar">
-          <div>
-            <h2>外星人科普带货</h2>
-            <p>只用上方的商品图，每件一集。51 秒双人对话、22 镜分镜图。</p>
-          </div>
-          <button class="link" id="research">批量生成科普分镜 →</button>
-        </div>
-        <a class="link" href="/science.html">查看固定角色和已生成的分镜 →</a>
-        <p id="stories" role="alert"></p>
-      </section>
-      <a class="link" href="/series.html">旧版批量换品预览 →</a>
+
     </main>
     <script type="module" src="/simple.mjs"></script>
   </body>

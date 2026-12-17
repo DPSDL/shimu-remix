@@ -70,7 +70,7 @@ export function matchNotes(j) {
               .map((f) =>
                 (
                   (f / 30) *
-                  Math.min(1.25, (s.clip.duration * 30) / s.clip.groupFrames)
+                  Math.min(s.clip.realtime ? 1 : 1.25, (s.clip.duration * 30) / s.clip.groupFrames)
                 ).toFixed(3),
               )
               .join(",")

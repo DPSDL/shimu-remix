@@ -83,7 +83,7 @@ const states = {
   quote: "待确认分镜",
   planning: "制作分镜",
   checking: "检查连贯性",
-  review: "有差异待确认",
+  review: "AI 复审未通过",
   ready: "分镜已核对",
   generating: "生成中",
   partial: "部分失败",
@@ -132,7 +132,7 @@ async function refresh() {
       !confirm(
         "提交 " +
           ready.reduce((n, j) => n + j.requests, 0) +
-          " 段 Muse 视频，新任务按原片连续动作申请 5–30 秒，旧任务沿用原设置。每条成片另有一次模型检查，均可能计费。" +
+          " 段 Muse 视频，新任务按原片连续动作申请 5–30 秒，旧任务沿用原设置。每条成片另有模型检查和必要的复审，均可能计费。" +
           (gateway.plain ? "公网 HTTP 可能泄露密钥和素材。" : "") +
           "继续？",
       )
@@ -204,7 +204,7 @@ $("simple").onsubmit = async (e) => {
           jobs.reduce((n, j) => n + Math.ceil(j.count / 4), 0) +
           " 次图片编辑、" +
           n +
-          " 次首帧检查。" +
+          " 次首帧检查。有差异的分镜每镜最多额外修图两次并复审。" +
           (gateway?.enabled
             ? "检查通过后自动生成，最多 " +
               jobs.reduce((sum, j) => sum + j.count, 0) +

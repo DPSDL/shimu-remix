@@ -645,7 +645,7 @@ export async function auditFrames({ model, photo, id, duration }, frame) {
   return plan.warnings;
 }
 
-export async function checkContinuity(j, dynamic, frame) {
+export async function checkContinuity(j, dynamic, frame, focus = null) {
   const { models, apiKey } = settings();
   if (!apiKey || !models.includes(j.model)) throw Error("质检模型未配置");
   const content = [];
@@ -658,6 +658,7 @@ export async function checkContinuity(j, dynamic, frame) {
   content.push({
     type: "input_text",
     text:
+      j.intent ? "按顺序核对照片。主角参考图序号为"+j.intent.lead+"，0表示保留原片人物；商品参考图序号为"+(j.intent.products.join(",")||"无，保留原商品")+"。目标："+j.intent.target+(j.intent.style==="story"?"。允许同场景内自然反打、切换景别，不以微小时间偏差判错。":"") :
       j.cast === "product"
         ? "商品图1的成年模特是主角参考，无清楚成年模特则保留原片演员。检查商品与主角"
         : "只参考商品，保留原片角色",
@@ -679,6 +680,10 @@ export async function checkContinuity(j, dynamic, frame) {
       await add(s.clip.id, clipTime(s, true));
     }
   }
+  if (focus) content.push({
+    type: "input_text",
+    text: "独立复审。只报告以下镜号仍有的明显错误，其他镜头仅作上下文。原片三帧最左才是开场。以计划起始姿势为准，不要求首帧提前完成后续动作。检查原片画中画版式是否保持。上次疑点仅供参考，已解决不要重复报告。" + JSON.stringify(focus),
+  });
   const { plan } = await requestPlan(apiKey, {
     model: j.model,
     store: false,
