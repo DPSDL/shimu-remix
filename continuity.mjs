@@ -69,7 +69,43 @@ export function chains(shots, j) {
     group.items.push(s);
     group.frames += s.frames;
   }
-  return result;
+  // Split only after planning so a retry never absorbs a neighbouring paid group.
+  if (!long || !j.retryCuts?.length) return result;
+  return result.map(take => take.flatMap(g => {
+    const cut = j.retryCuts.find(i => i > g.index && i < g.index + g.items.length);
+    if (!cut) return [g];
+    const n = cut - g.index;
+    return [g.items.slice(0, n), g.items.slice(n)].map((items, i) => ({
+      index: i ? cut : g.index, items, frames: items.reduce((sum, s) => sum + s.frames, 0),
+    }));
+  }));
+}
+
+// Only offer one split per original failed group. Never round two halves
+// independently into more requested seconds than an unsplit retry.
+export function retryPlan(j) {
+  const cuts = [], seconds = [];
+  let failed = 0;
+  for (const g of chains(j.shots, j).flat()) {
+    const first = g.items[0];
+    if (first.clip || (!first.failed && first.remote)) continue;
+    const total = j.videoModel === "muse-video-2.0" ? Math.max(5, Math.ceil(g.frames / 30)) : 5;
+    seconds.push(total);
+    if (!first.failed) continue;
+    failed += g.items.length;
+    if (total < 10 || g.items.some(s => s.clip || s.shortClip) ||
+        j.retryCuts?.some(i => i === g.index || i === g.index + g.items.length)) continue;
+    let left = 0, best;
+    for (let k = 1; k < g.items.length; k++) {
+      left += g.items[k - 1].frames;
+      const right = g.frames - left;
+      if (Math.min(left, right) < 150 || Math.ceil(left / 30) + Math.ceil(right / 30) > total) continue;
+      const gap = Math.abs(left - right);
+      if (!best || gap < best.gap) best = { index: g.index + k, gap };
+    }
+    if (best) cuts.push(best.index);
+  }
+  return { cuts, failed, seconds };
 }
 export function groupAction(j, group) {
   const f = group.items[0].flow;

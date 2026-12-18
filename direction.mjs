@@ -102,6 +102,20 @@ export function editDirection(layout, cast, context = "") {
 // declaration (yes/no/unknown + basis); explicit "no" blocks, while missing or
 // unknown evidence is surfaced for review, never blanket-rejected (cutaways).
 // Shots without a declaration are left to human review, never blanket-rejected.
+// Negation guards: "没有绿杯" / "绿杯不见了" mention the original only to say
+// it is gone. Negation must be adjacent: a gap would misread "还没拿起绿杯"
+// as absence, and bare 没 would swallow "淹没绿杯"; adjacency also stops
+// negation bleeding across clauses or joined fields.
+const negBefore = /(?:没有(?:留下)?|不再有|不见|无)$/;
+const negAfter = /^(?:已|都|全)?(?:消失|不见|没有了)/;
+function affirmativeMention(text, name) {
+  for (let i = text.indexOf(name); i !== -1; i = text.indexOf(name, i + name.length)) {
+    const before = text.slice(Math.max(0, i - 8), i);
+    const after = text.slice(i + name.length, i + name.length + 8);
+    if (!negBefore.test(before) && !negAfter.test(after)) return true;
+  }
+  return false;
+}
 export function swapCheck(plan) {
   const bad = [],
     unknown = [],
@@ -116,13 +130,12 @@ export function swapCheck(plan) {
       if (swap.to && !fresh.includes(swap.to))
         reasons.push("新动作未见目标物「" + swap.to + "」");
       if (
-        swap.crossCategory &&
-        swap.from &&
-        swap.from !== swap.to &&
-        fresh.includes(swap.from) &&
-        !(swap.to.includes(swap.from) || swap.from.includes(swap.to))
+        swap.from && swap.to &&
+        !(swap.to.includes(swap.from) || swap.from.includes(swap.to)) &&
+        (swap.crossCategory || (fresh.includes(swap.to) && s.compat?.status !== "unknown")) &&
+        affirmativeMention(fresh, swap.from)
       )
-        reasons.push("跨类换品仍残留原物「" + swap.from + "」");
+        reasons.push((swap.crossCategory ? "跨类换品" : "同类换品目标已写入") + "仍残留原物「" + swap.from + "」");
     } else unknown.push(s.index);
     const compat = s.compat;
     if (compat?.status === "no")

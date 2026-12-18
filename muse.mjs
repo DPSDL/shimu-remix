@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
 import { Transform } from "node:stream";
-import { budgetLimits, reserve, settle } from "./budget.mjs";
+import { budgetLimits, reserve, settle, setLimit } from "./budget.mjs";
 
 function settings() {
   let e = {};
@@ -202,15 +202,45 @@ export async function videoTask(input, helpers) {
       return { status: "failed", id: state.id, limit: state.limit };
     if (!state) {
       if (op !== "create") throw Error("未找到本机任务记录");
+      let budgetKey, perJob;
+      if (input.budgetJob !== undefined) {
+        if (
+          typeof input.budgetJob !== "string" ||
+          !/^[a-f0-9-]{36}$/.test(input.budgetJob)
+        )
+          throw Error("任务预算标识无效");
+        perJob = budgetLimits().perJob;
+        if (perJob) budgetKey = "job-" + input.budgetJob;
+      }
       const jpg = await helpers.picture(input.image);
       const payload = makePayload(input, jpg);
-      await persist({ pending: true });
-      const task = await api(cfg, "", payload);
-      if (!validTask(task?.id))
-        throw Error("Muse 没有返回任务 ID，请核对任务记录");
-      state = { id: task.id, seconds: input.seconds, base: cfg.base };
-      await persist(state);
-      return { status: "queued", id: task.id };
+      if (budgetKey) {
+        await setLimit(budgetKey, perJob);
+        const r = await reserve(budgetKey, token, input.seconds);
+        if (r.replay) {
+          if (r.status !== "succeeded")
+            return { status: "failed", id: r.id };
+          if (!validTask(r.id))
+            throw Error("预算记录缺少任务 ID，请在 Muse 核对原任务");
+          state = {
+            id: r.id,
+            seconds: input.seconds,
+            base: cfg.base,
+            budgetKey,
+          };
+          await persist(state);
+        }
+      }
+      if (!state) {
+        await persist({ pending: true });
+        const task = await api(cfg, "", payload);
+        if (!validTask(task?.id))
+          throw Error("Muse 没有返回任务 ID，请核对任务记录");
+        state = { id: task.id, seconds: input.seconds, base: cfg.base };
+        if (budgetKey) state.budgetKey = budgetKey;
+        await persist(state);
+        return { status: "queued", id: task.id };
+      }
     }
     if (!state.id)
       throw Error("上次创建结果未知，请在 Muse 核对后再决定是否重建");
@@ -223,6 +253,8 @@ export async function videoTask(input, helpers) {
     ) {
       state.limit = videoLimit(task.error);
       state.failed = "Muse 任务 " + state.id + " 未成功，请在网关查看原因";
+      if (state.budgetKey)
+        await settle(state.budgetKey, token, "failed", state.id);
       await persist(state);
       return { status: "failed", id: state.id, limit: state.limit };
     }
@@ -236,6 +268,8 @@ export async function videoTask(input, helpers) {
     try {
       await download(cfg, task.result?.url || task.url, temp);
       state.clip = await helpers.normalize(temp, state.seconds);
+      if (state.budgetKey)
+        await settle(state.budgetKey, token, "succeeded", state.id);
       await persist(state);
       return { status: "succeeded", clip: state.clip, id: state.id };
     } finally {

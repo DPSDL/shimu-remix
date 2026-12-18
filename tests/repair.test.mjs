@@ -238,6 +238,8 @@ test("自动导演审片：同次请求带目标物/动作/兼容性声明，独
   assert.equal(shot2.动作兼容性, "待核验");
   assert.match(bodies[0].instructions, /即使标注可行.*独立看图/);
   assert.match(bodies[0].instructions, /台词与字幕不作为画面证据/);
+  assert.match(bodies[0].instructions, /原物与目标物同框残留/);
+  assert.match(bodies[0].instructions, /手与目标物实际接触/);
   assert.match(bodies[0].instructions, /空镜或商品未出镜本身不是错误/);
   assert.match(bodies[0].instructions, /不要因证据不足要求重做/);
   // 老记录无 compat：标记待核验，不报错不新增请求

@@ -7,7 +7,10 @@ export function matchUI({ post, page, esc }) {
   const banner = $("#lastMatch");
   let timer,
     current,
-    busy = false;
+    busy = false,
+    failedCount = 0,
+    remainingCount = 0,
+    retryPlan;
   const send = (data) => post("/match", JSON.stringify(data));
   function remember(id) {
     banner.hidden = false;
@@ -21,7 +24,10 @@ export function matchUI({ post, page, esc }) {
       count = shots.length,
       done = shots.filter((s) => s.clip).length,
       n = shots.filter((s) => s.anchor).length,
-      failed = shots.filter((s) => s.failed).length;
+      failed = shots.filter((s) => s.failed && !s.clip).length;
+    retryPlan = j.retryPlan;
+    failedCount = retryPlan?.failed ?? failed;
+    remainingCount = count - done;
     const action = (op, text) =>
       `<button class="${op === "pause" || op === "preview" ? "mv-secondary" : "primary"}" data-op="${op}" ${op === "pause" && j.pause ? "disabled" : ""}>${text}</button>`;
     let controls = "";
@@ -49,6 +55,8 @@ export function matchUI({ post, page, esc }) {
           "generate",
           state === "ready" ? "生成视频" : "继续未完成镜头",
         );
+      if (failed && retryPlan?.cuts.length)
+        controls += action("splitRetry", "拆短失败长段再重试");
       if (!j.preview || j.preview.missing !== count - done)
         controls += action("preview", "先看节奏预览 · 不调用 Muse");
     } else if (active(state) && state !== "rendering")
@@ -114,13 +122,17 @@ export function matchUI({ post, page, esc }) {
   setInterval(() => {
     if (!base.hidden) ui.tick();
   }, 1000);
-  async function refresh(op = "status") {
+  async function refresh(op = "status", split = false) {
     if (busy || !current) return;
     const id = current;
     busy = true;
     clearTimeout(timer);
     try {
-      const j = await send({ op, id });
+      const j = await send({
+        op, id,
+        ...(op === "retry" && retryPlan ? { revision: retryPlan.revision } : {}),
+        ...(split ? { splitFailed: true } : {}),
+      });
       if (id !== current) return;
       $("#matchError").textContent = "";
       draw(j);
@@ -151,7 +163,8 @@ export function matchUI({ post, page, esc }) {
   base.onclick = (e) => {
     const btn = e.target.closest("[data-op]");
     if (!btn || busy) return;
-    const op = btn.dataset.op;
+    const split = btn.dataset.op === "splitRetry";
+    const op = split ? "retry" : btn.dataset.op;
     if (
       op === "audit" &&
       !confirm(
@@ -168,7 +181,24 @@ export function matchUI({ post, page, esc }) {
     )
       return;
     if (
-      ["generate", "retry"].includes(op) &&
+      op === "retry" &&
+      !confirm(
+        "全片 " +
+          total +
+          " 镜：失败 " +
+          failedCount +
+          " 镜，其余待生成 " +
+          (Math.max(0, remainingCount - failedCount)) +
+          " 镜（含待查询）。" +
+          (retryPlan ? (split ? "拆分后" : "") +
+            "预计最多新增 " + (retryPlan.seconds.length + (split ? retryPlan.cuts.length : 0)) +
+            " 个请求，共申请 " + retryPlan.seconds.reduce((a,b) => a+b,0) + " 秒，不等于实际计费。" : "") +
+          "进行中任务仅查询，不会重发已成功镜头。每组时长向上取整、至少 5 秒，重试可能重新计费。公网 HTTP 网关可能泄露密钥和素材。继续？",
+      )
+    )
+      return;
+    if (
+      op === "generate" &&
       !confirm(
         "全片 " +
           total +
@@ -176,7 +206,7 @@ export function matchUI({ post, page, esc }) {
       )
     )
       return;
-    refresh(op);
+    refresh(op, split);
   };
   banner.onclick = (e) => {
     e.preventDefault();

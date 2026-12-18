@@ -181,6 +181,13 @@ function header(j, p, controls, note) {
  ${note ? `<p role="alert">${esc(note)}</p>` : ""}`;
 }
 function assets(j, n) {
+  const req = Array.isArray(j.requestSeconds)
+    && j.requestSeconds.every((v) => Number.isSafeInteger(v) && v >= 5 && v <= 30)
+    && (j.requests == null || j.requests === j.requestSeconds.length)
+    ? j.requestSeconds
+    : [];
+  const reqTotal = req.reduce((a, b) => a + b, 0);
+  const reqMax = req.length ? Math.max(...req) : 0;
   const sound =
     j.sound === "source"
       ? "原片声音"
@@ -203,7 +210,7 @@ function assets(j, n) {
     .join("")}</div>
  ${j.intent ? `<h4>替换方案</h4><p>${esc(j.intent.target)}</p>` : ""}
  <dl><dt>制片模型</dt><dd>${esc(j.model)}</dd><dt>画面比例</dt><dd>${j.ratio < 0.9 ? "竖屏" : j.ratio > 1.1 ? "横屏" : "方形"}</dd><dt>声音</dt><dd>${j.cast === "auto" && !j.intent ? "自动匹配" : sound}</dd>
- ${j.requestSeconds ? `<dt>申请时长</dt><dd>${j.requestSeconds.join(" + ")} 秒</dd>` : ""}</dl>
+ ${req.length ? `<dt>申请时长</dt><dd>${req.join(" + ")} = 共 ${reqTotal} 秒${reqMax > 5 ? `<small>最长 ${reqMax} 秒段为整段请求，失败会影响该段覆盖的全部镜头。</small>` : ""}<small>申请时长为提交参数，不等于实际计费。</small></dd>` : ""}</dl>
  ${n.summary ? `<details data-keep="script"><summary>完整剧本 ${icon("chevron-down")}</summary><p>${esc(n.summary)}</p>${n.shots.map((s, i) => (s.line ? `<button data-focus-shot="${i}">${pad(i + 1)}　${esc(s.line)}</button>` : "")).join("")}</details>` : ""}
  <details data-keep="meta"><summary>任务信息 ${icon("chevron-down")}</summary><p>任务 ID<br>${esc(j.id)}</p><p>素材名称<br>${esc(j.name)}</p></details>
  ${n.shots.every((s) => s.anchor) && j.photos.length === 1 ? `<a class="mv-old" href="/series.html?seed=${encodeURIComponent(j.id)}">旧版批量预览 ↗</a>` : ""}`;

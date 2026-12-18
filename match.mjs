@@ -1,12 +1,12 @@
 import { repairShots } from "./repair.mjs";
 import { checkContinuity } from "./ai.mjs";
 import { limit } from "./queue.mjs";
-import { chains, linkShots, groupAction, nextSeed } from "./continuity.mjs";
+import { retryPlan, chains, linkShots, groupAction, nextSeed } from "./continuity.mjs";
 const worker = limit(3),
   encoding = limit(1),
   dispatch = limit(3);
 import { soundtrack } from "./score.mjs";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { readFile, writeFile, rename, mkdir, rm } from "node:fs/promises";
 import { replaceSheet } from "./anchors.mjs";
 import { adapt } from "./ai.mjs";
@@ -410,6 +410,7 @@ export async function animate(
             s.stage = "提交中";
             const task = {
               token: s.token,
+              budgetJob: j.id,
               op: s.remote ? "poll" : "create",
               image: await nextSeed(s, j.shots[i - 1], h, uid("jpg")),
               scene: true,
@@ -435,6 +436,13 @@ export async function animate(
                   : "商品：" + j.brief),
               action: groupAction(j, group),
             };
+            if (!s.remote && j.cast === "auto" && group.items.some((_, k) => {
+              const w = j.plan.shots[i + k].swap;
+              return w?.from && w.to && w.from !== w.to;
+            })) {
+              const note = "已替换的原物不得残留，保持商品与手持关系，静置时不要强加抓握动作，禁止出现旧字幕。";
+              if (task.brief.length + note.length <= 2000) task.brief += note;
+            }
             if (!s.remote && j.repairs?.length) {
               const cues = group.items.flatMap((item, k) =>
                 j.repairs.some(
@@ -509,6 +517,9 @@ export async function animate(
                       : "生成失败";
                 for (const item of group.items) item.stage = s.stage;
                 if (out.limit) limited = out.limit;
+                // 2.0 明确失败即暂停未发段；已发任务（含 pollOnly 取回）不受影响，不自动重试。
+                if (j.videoModel === "muse-video-2.0" && !pollOnly)
+                  abort = true;
                 break;
               }
               if (out.id) {
@@ -587,10 +598,16 @@ export async function match(data, h) {
     if (op === "pause") active.pause = true;
     return active;
   }
-  const j = JSON.parse(await readFile(jobfile(id), "utf8"));
+  const raw = await readFile(jobfile(id), "utf8");
+  const j = JSON.parse(raw);
+  const revision = () => createHash("sha256").update(raw).digest("hex");
   if (running.has(id)) return running.get(id);
   if (["planning", "generating", "rendering", "checking"].includes(j.state))
     j.state = "paused";
+  if (op === "status" && j.plan && j.shots.some(s => s.failed && !s.clip))
+    return { ...j, retryPlan: { ...retryPlan(j), revision: revision() } };
+  if (op === "retry")
+    ensure(data.revision === revision(), "任务已变化，请刷新后重新确认重试");
   if (op === "status" || op === "pause" || j.state === "done") return j;
   if (op === "collect")
     ensure(
@@ -712,10 +729,18 @@ export async function match(data, h) {
   const priorState = j.state;
   if (op === "retry") {
     ensure(
-      j.shots.some((s) => s.failed),
+      j.shots.some((s) => s.failed && !s.clip),
       "没有明确失败的镜头",
     );
-    for (const s of j.shots.filter((s) => s.failed)) {
+    if (data.splitFailed === true) {
+      const { cuts } = retryPlan(j);
+      ensure(cuts.length, "没有可安全拆分的失败段，请刷新");
+      j.retryCuts = [...(j.retryCuts || []), ...cuts];
+      const groups = chains(j.shots, j).flat();
+      j.requests = groups.length;
+      j.requestSeconds = groups.map(g => requestSeconds(j, g));
+    }
+    for (const s of j.shots.filter((s) => s.failed && !s.clip)) {
       s.token = randomUUID();
       if (s.shortClip) {
         (s.previousClips ??= []).push(s.shortClip);

@@ -12,10 +12,19 @@ const keyRe = /^[a-zA-Z0-9_-]{1,64}$/;
 
 export function budgetLimits() {
   let e = {};
+  let raw = "";
   try {
-    e = parseEnv(readFileSync(".env", "utf8"));
+    raw = readFileSync(".env", "utf8");
+    e = parseEnv(raw);
   } catch (err) {
     if (err.code !== "ENOENT") throw Error("无法读取预算配置");
+  }
+  const seen = new Set();
+  for (const line of raw.split(/\r?\n/)) {
+    const m = /^\s*(?:export\s+)?(MUSE_JOB_MAX_CREATES|MUSE_BATCH_MAX_CREATES)\s*=/.exec(line);
+    if (!m) continue;
+    if (seen.has(m[1])) throw Error("预算配置重复：" + m[1]);
+    seen.add(m[1]);
   }
   const pick = (name, max) => {
     if (e[name] === undefined || e[name] === "") return undefined;
@@ -59,7 +68,16 @@ async function load(key) {
     if (
       !Array.isArray(l.entries) ||
       !Number.isInteger(l.used) ||
-      !(l.limit === null || Number.isInteger(l.limit))
+      l.used !== l.entries.length ||
+      !(l.limit === null || (Number.isInteger(l.limit) && l.limit >= 1)) ||
+      l.entries.some(
+        (x) =>
+          !x ||
+          typeof x.token !== "string" ||
+          !tokenRe.test(x.token) ||
+          !["pending", "failed", "succeeded", "timeout"].includes(x.status)
+      ) ||
+      new Set(l.entries.map((x) => x.token)).size !== l.entries.length
     )
       throw Error("bad");
     return l;
@@ -93,7 +111,7 @@ export async function setLimit(key, limit) {
 // 创建前原子预占（可同时校验任务与批次两本账）。同一 token 已有记录绝不重复扣费：
 // pending(结果未知)拒绝再创建；已定格的失败/成功原样返回，由调用方决定语义。
 export async function reserve(keys, token, seconds) {
-  const list = (Array.isArray(keys) ? keys : [keys]).filter(Boolean);
+  const list = [...new Set((Array.isArray(keys) ? keys : [keys]).filter(Boolean))];
   if (!list.length || list.some((k) => !keyRe.test(k)) || !tokenRe.test(token))
     throw Error("预算标识无效");
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 360)
@@ -126,7 +144,7 @@ export async function reserve(keys, token, seconds) {
 }
 // 记录明确结果。pending→终态不退额度；同态重写幂等；异态改写拒绝。
 export async function settle(keys, token, status, id) {
-  const list = (Array.isArray(keys) ? keys : [keys]).filter(Boolean);
+  const list = [...new Set((Array.isArray(keys) ? keys : [keys]).filter(Boolean))];
   if (
     !list.length ||
     list.some((k) => !keyRe.test(k)) ||

@@ -194,3 +194,16 @@ test("物品名按字面量归一：正则元字符不再漏改写、不抛错�
   assert.deepEqual(normalizeSwap(plain), []);
   assert.equal(plain.shots[0].action, "水杯放在矿泉水旁边");
 });
+
+test("同品类换品拦截明确共存，排除否定、名称互含和同名", () => {
+  function check(action, from = "绿杯", to = "水瓶") {
+    return swapCheck({ shots: [{ index: 1, action, swap: { from, to, crossCategory: false } }] }).bad.length;
+  }
+  assert.equal(check("桌上有绿杯和水瓶"), 1);
+  assert.equal(check("没有拿起绿杯，旁边有水瓶"), 1);
+  assert.equal(check("没有绿杯，只有水瓶"), 0);
+  assert.equal(check("绿杯已消失，水瓶在桌上"), 0);
+  assert.equal(check("没有绿杯，水瓶旁又放了绿杯"), 1);
+  assert.equal(check("端起矿泉水瓶", "水瓶", "矿泉水瓶"), 0);
+  assert.equal(check("桌上有水瓶", "水瓶"), 0);
+});

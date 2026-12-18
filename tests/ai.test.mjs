@@ -139,7 +139,7 @@ test("真实调用链：adapt 智能导演结构化 swap 闸门与 lead 冲突�
   delete reply.shots[0].swap;
   const unknown = await adapt(data, frame, ["x"]);
   assert.deepEqual(unknown.swapUnknown, [1]);
-  // 4) 台词含目标物但画面动作错：台词不能掩盖，仍拦截
+  // 4) 台词含目标物但画面动作错：台词不能掩盖；仅一次定向纠错，纠错后仍错配则拦截
   reply = {
     summary: "s", intent,
     shots: [shot({
@@ -147,7 +147,45 @@ test("真实调用链：adapt 智能导演结构化 swap 闸门与 lead 冲突�
       startPose: "", endPose: "",
     })],
   };
-  await assert.rejects(adapt(data, frame, ["x"]), /错配.*镜1/s);
+  const stub4 = global.fetch;
+  let m = 0, fixBody;
+  global.fetch = async (url, o) => {
+    m++;
+    if (m === 1) return stub4(url, o);
+    fixBody = JSON.parse(o.body);
+    return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify({ shots: [{ index: 1, action: "他端起拿铁继续拉花", startPose: "手持拿铁", endPose: "拉花", swap: { from: "咖啡杯", to: "矿泉水", crossCategory: true }, compat: { status: "yes", basis: "瓶装水可手持递出饮用" } }] }) }] }] });
+  };
+  await assert.rejects(adapt(data, frame, ["x"]), /错配（镜1.*定向纠错后仍未通过/s);
+  global.fetch = stub4;
+  assert.equal(m, 2);
+  assert.equal(fixBody.text.format.name, "swap_fix");
+  const p4 = JSON.parse(fixBody.input[0].content[0].text);
+  assert.deepEqual(p4.待修正.map((s) => s.index), [1]);
+  assert.equal(p4.待修正[0].line, "喝矿泉水吧");
+  assert.ok(p4.待修正[0].reasons.some((r) => r.includes("未见目标物")));
+  // 4b) 反例：台词为空但画面动作含目标物：放行且仅1次请求，闸门只看画面字段
+  reply = { summary: "s", intent, shots: [shot({ line: "" })] };
+  const before4b = bodies.length;
+  const pass4b = await adapt(data, frame, ["x"]);
+  assert.equal(bodies.length, before4b + 1);
+  assert.deepEqual(pass4b.compatUnknown, []);
+  // 4c) 反例：纠错擅自改swap.to规避闸门：拒绝放行，且只纠错一次不追加请求
+  reply = {
+    summary: "s", intent,
+    shots: [shot({
+      action: "他端起拿铁继续拉花", startPose: "手持拿铁", endPose: "拉花",
+    })],
+  };
+  const stub4c = global.fetch;
+  let k = 0;
+  global.fetch = async (url, o) => {
+    k++;
+    if (k === 1) return stub4c(url, o);
+    return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify({ shots: [{ index: 1, action: "他端起拿铁继续拉花", startPose: "手持拿铁", endPose: "拉花", swap: { from: "咖啡杯", to: "拿铁", crossCategory: false }, compat: { status: "yes", basis: "x" } }] }) }] }] });
+  };
+  await assert.rejects(adapt(data, frame, ["x"]), /擅自更换目标物（镜1/);
+  global.fetch = stub4c;
+  assert.equal(k, 2);
   // 5) 导演declare动作不兼容（矿泉水拉花）：一次有上限定向纠错后仍no则拦截，
   //    只多这一次纠错请求，不整段重跑（本轮契约：坏镜一次定向补正+严格复检）
   const calls = bodies.length;
