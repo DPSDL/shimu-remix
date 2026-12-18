@@ -429,7 +429,7 @@ export async function animate(
                 "秒内完成核心动作，随后自然保持落幅。保持首帧角色身份与发型，保留配角反应和镜面关系。" +
                 (j.sound === "source"
                   ? "使用自然现场动作原声，不要额外旁白、配乐、文字和水印。"
-                  : "使用自然现场动作原声，出镜人物自然说出台词，不要额外旁白、配乐、文字和水印。") +
+                  : "使用自然现场动作原声，出镜人物只用普通话自然说出给定新台词，不复现参考画面中的原片大标题、旧对白字幕或任何旧剧情文字，不新增字幕、旁白、配乐；保留画面原有平台水印与道具文字。") +
                 (j.intent
                   ? "改编目标：" + j.intent.target
                   : "商品：" + j.brief),
@@ -603,6 +603,57 @@ export async function match(data, h) {
       j.state === "checked" && j.shots.every((s) => s.clip),
       "请先完成动态核对",
     );
+  // Human-reviewed acceptance of specific unverified warnings only. The caller
+  // must echo the exact warning snapshot they reviewed (index+reason+kind) so a
+  // stale confirmation can never clear a newer review. Confirmed defects and
+  // legacy warnings without kind are never acceptable here. Each acceptance is
+  // receipted with an explicit reviewer note; repeats are rejected.
+  if (op === "accept") {
+    ensure(j.state === "review" && j.review && !j.review.accepted, "当前无待确认复审");
+    const stamp = JSON.stringify(j.review.warnings);
+    ensure(
+      Array.isArray(data.warnings) &&
+        data.warnings.length > 0 &&
+        typeof data.note === "string" &&
+        data.note.trim().length >= 8 &&
+        data.note.length <= 300,
+      "请提供复核说明与确认的疑点",
+    );
+    const snapshot = j.review.warnings;
+    ensure(!j.review.dynamic, "动态复审请在成片上人工核对");
+    ensure(j.shots.every((s) => !s.clip && !s.remote && !s.shortClip), "已有视频提交，禁止静态确认");
+    for (const w of data.warnings) {
+      ensure(w && typeof w.reason === "string", "确认的疑点格式无效");
+      const hit = snapshot.find(
+        (v) =>
+          v.index === w.index && v.reason === w.reason && v.kind === "unverified",
+      );
+      ensure(hit, "疑点快照已变化或与复审结果不符（镜" + w.index + "），请重新查看");
+    }
+    const indexes = new Set(data.warnings.map((w) => w.index));
+    ensure(indexes.size === data.warnings.length, "确认列表有重复镜号");
+    const receipts = (j.acceptances ??= []);
+    ensure(
+      !receipts.some((a) => a.reviewSnapshot === stamp &&
+        a.warnings.some((w) => indexes.has(w.index))),
+      "该疑点已确认过，请勿重复操作",
+    );
+    j.review.warnings = snapshot.filter((w) => !indexes.has(w.index));
+    receipts.push({
+      at: new Date().toISOString(),
+      reviewSnapshot: stamp,
+      dynamic: j.review.dynamic,
+      warnings: data.warnings.map(({ index, reason }) => ({ index, reason, kind: "unverified" })),
+      note: data.note.trim(),
+    });
+    if (!j.review.warnings.length) {
+      j.review.accepted = true;
+      j.preflight = j.review;
+      j.state = "ready";
+    }
+    await save(j);
+    return j;
+  }
   if (op === "audit")
     ensure(
       j.continuity &&

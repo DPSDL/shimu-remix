@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -142,7 +142,9 @@ test("单条：剧本请求含故事弧与台词规则，line 进入实际 Muse 
   const prompt = makePayload(requests[0], "img").prompt;
   assert.ok(prompt.includes(shots[0].line), "台词必须进入 Muse 请求体");
   assert.ok(prompt.includes("角色自然说出"));
-  assert.match(requests[0].brief, /出镜人物自然说出台词/);
+  assert.match(requests[0].brief, /只用普通话自然说出给定新台词/);
+  assert.match(requests[0].brief, /不复现参考画面中的原片大标题、旧对白字幕/);
+  assert.match(requests[0].brief, /保留画面原有平台水印/);
 });
 test("原声模式尊重用户选择：line 全空且 Muse 不加台词指令", async (t) => {
   const { h, video, photo, bodies } = await env(t);
@@ -354,4 +356,64 @@ test("用户audit对纯unverified静态任务真实复审一次：看清即放�
   assert.deepEqual(j.preflight.warnings, []);
   assert.equal(j.shots[0].anchor, "a1");
   assert.equal(j.repairs?.length ?? 0, 0);
+});
+test("accept仅清指定unverified：快照校验、留痕、防重复，confirmed与旧记录不可确认", async (t) => {
+  const { match } = await import("../match.mjs");
+  const { h } = await env(t);
+  const mk = async (warnings, over = {}) => {
+    const id = randomUUID();
+    const job = {
+      id, state: "review", continuity: true, model: "gpt-test", cast: "auto",
+      photos: [], ratio: 0.6, duration: 2, sound: "natural",
+      plan: { shots: [{ action: "手持矿泉水", line: "" }, { action: "放下水瓶", line: "" }] },
+      shots: [1, 2].map((i) => ({ anchor: "a" + i, strip: "s" + i, frames: 60, keys: [1, 30, 58],
+        flow: { scene: 1, link: i === 1 ? "scene" : "cut", cast: "老板", setting: "办公室", start: "手持", end: "放下" } })),
+      review: { warnings: structuredClone(warnings), dynamic: false, accepted: false },
+      preflight: { warnings: structuredClone(warnings), dynamic: false, accepted: false },
+      ...over,
+    };
+    await writeFile(".data/match-" + id + ".json", JSON.stringify(job));
+    return id;
+  };
+  const unclear = { index: 1, reason: "原片标题遮挡桌面需人工确认", kind: "unverified" };
+  const confirmed = { index: 2, reason: "商品仍是旧包装", kind: "confirmed" };
+  const note = "自动代理独立看图复核：原片自带标题遮挡，邻镜同位置已换品，非错误";
+  // 混合警告：只清指定unverified，confirmed原样保留，state仍review
+  const id = await mk([unclear, confirmed]);
+  let j = await match({ op: "accept", id, warnings: [unclear], note }, h);
+  assert.deepEqual(j.review.warnings, [confirmed]);
+  assert.equal(j.state, "review");
+  assert.equal(j.acceptances.length, 1);
+  assert.equal(j.acceptances[0].note, note);
+  assert.deepEqual(j.acceptances[0].warnings, [unclear]);
+  assert.ok(j.acceptances[0].reviewSnapshot.includes("原片标题"));
+  // confirmed不可确认；无kind旧记录不可确认；快照reason不符拒绝
+  await assert.rejects(match({ op: "accept", id, warnings: [confirmed], note }, h), /快照已变化/);
+  await assert.rejects(match({ op: "accept", id, warnings: [{ index: 2, reason: confirmed.reason }], note }, h), /快照已变化/);
+  await assert.rejects(match({ op: "accept", id, warnings: [{ ...unclear, reason: "过期文本" }], note }, h), /快照已变化/);
+  // 纯unverified全部确认后：accepted、preflight同步、ready，警告清空但留痕仍在
+  const id2 = await mk([unclear]);
+  j = await match({ op: "accept", id: id2, warnings: [unclear], note }, h);
+  assert.equal(j.state, "ready");
+  assert.equal(j.review.accepted, true);
+  assert.deepEqual(j.review.warnings, []);
+  assert.equal(j.preflight.accepted, true);
+  assert.equal(j.acceptances.length, 1);
+  // 防重复：同快照同镜再确认被拒（state已ready也拒）
+  await assert.rejects(match({ op: "accept", id: id2, warnings: [unclear], note }, h), /无待确认复审/);
+  // 部分确认后再重复同镜：快照已变（不含该镜）拒绝
+  const id3 = await mk([unclear, { index: 2, reason: "另一处看不清", kind: "unverified" }]);
+  await match({ op: "accept", id: id3, warnings: [unclear], note }, h);
+  await assert.rejects(match({ op: "accept", id: id3, warnings: [unclear], note }, h), /快照已变化/);
+  // 缺说明、空列表、重复镜号拒绝
+  await assert.rejects(match({ op: "accept", id: id3, warnings: [{ index: 2, reason: "另一处看不清", kind: "unverified" }], note: "短" }, h), /复核说明/);
+  await assert.rejects(match({ op: "accept", id: id3, warnings: [], note }, h), /复核说明/);
+  // 已有视频提交禁止静态确认；动态复审不可静态确认
+  const id4 = await mk([unclear], { review: { warnings: [unclear], dynamic: true, accepted: false } });
+  await assert.rejects(match({ op: "accept", id: id4, warnings: [unclear], note }, h), /成片上人工核对/);
+  const id5 = await mk([unclear]);
+  const raw = JSON.parse(await readFile(".data/match-" + id5 + ".json", "utf8"));
+  raw.shots[0].remote = "r1";
+  await writeFile(".data/match-" + id5 + ".json", JSON.stringify(raw));
+  await assert.rejects(match({ op: "accept", id: id5, warnings: [unclear], note }, h), /禁止静态确认/);
 });
