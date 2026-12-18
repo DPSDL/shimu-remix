@@ -1,3 +1,4 @@
+import { videoEstimate } from "./estimate.mjs";
 import { mountLibrary } from "./muse-library.mjs";
 const chosenPrompt = mountLibrary(document.querySelector(".muse-entry"));
 const $ = (id) => document.getElementById(id);
@@ -132,7 +133,7 @@ async function refresh() {
     if (!gateway?.enabled) return alert("未启用 Muse");
     if (
       !confirm(
-        "提交 " +
+        videoEstimate(ready) + "提交 " +
           ready.reduce((n, j) => n + j.requests, 0) +
           " 段 Muse 视频，新任务按原片连续动作申请 5–30 秒，旧任务沿用原设置。每条成片另有模型检查和必要的复审，均可能计费。" +
           (gateway.plain ? "公网 HTTP 可能泄露密钥和素材。" : "") +
@@ -199,17 +200,20 @@ $("simple").onsubmit = async (e) => {
       });
       jobs.push(...group);
     }
+    const dense = jobs.filter(j => j.smartCuts);
+    const autoRun = !!gateway?.enabled && !dense.length;
     if (
       !confirm(
+        (dense.length ? "本批含快切视频，剧本模型将先分析缩略帧，最多增加 " + dense.length + " 次拆镜分析。全批分镜就绪后请确认视频用量。\n" : "") +
         n +
           " 条，共 " +
           n +
-          " 次剧本分析、" +
-          jobs.reduce((n, j) => n + Math.ceil(j.count / 4), 0) +
+          " 次剧本分析、最多 " +
+          jobs.reduce((n, j) => n + Math.ceil(Math.min(80, j.count) / 4), 0) +
           " 次图片编辑、" +
           n +
           " 次首帧检查。有差异的分镜每镜最多额外修图两次并复审。" +
-          (gateway?.enabled
+          (autoRun
             ? "检查通过后自动生成，最多 " +
               jobs.reduce((sum, j) => sum + j.count, 0) +
               " 段 Muse 视频，每段 5–30 秒，完成后检查连贯性。" +
@@ -222,7 +226,7 @@ $("simple").onsubmit = async (e) => {
     for (const j of jobs) localStorage["shimu-match:" + j.id] = j.name;
     ids = jobs.map((j) => j.id);
     localStorage[key] = JSON.stringify(ids);
-    await submitJobs(jobs, "prepare", !!gateway?.enabled);
+    await submitJobs(jobs, "prepare", autoRun);
   } catch (e) {
     $("error").textContent = e.message;
   } finally {

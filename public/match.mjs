@@ -1,3 +1,4 @@
+import { videoEstimate } from "./estimate.mjs";
 import { active, workspace, taskTitle } from "./matchview.mjs";
 const key = "shimu-match";
 export function matchUI({ post, page, esc }) {
@@ -10,7 +11,7 @@ export function matchUI({ post, page, esc }) {
     busy = false,
     failedCount = 0,
     remainingCount = 0,
-    retryPlan;
+    retryPlan, estimate;
   const send = (data) => post("/match", JSON.stringify(data));
   function remember(id) {
     banner.hidden = false;
@@ -26,6 +27,7 @@ export function matchUI({ post, page, esc }) {
       n = shots.filter((s) => s.anchor).length,
       failed = shots.filter((s) => s.failed && !s.clip).length;
     retryPlan = j.retryPlan;
+    estimate = j.cutReview && state === "ready" ? videoEstimate([j]) : "";
     failedCount = retryPlan?.failed ?? failed;
     remainingCount = count - done;
     const action = (op, text) =>
@@ -200,7 +202,7 @@ export function matchUI({ post, page, esc }) {
     if (
       op === "generate" &&
       !confirm(
-        "全片 " +
+        estimate + "全片 " +
           total +
           " 镜，新任务使用 Muse Video 2.0，按原片节奏合并连续动作，每段申请 5–30 秒，旧任务沿用原设置。完成后用剧本模型核对接点。仅提交待生成镜头，明确失败后重试会重新计费。公网 HTTP 网关可能泄露密钥和素材。继续？",
       )
@@ -222,10 +224,11 @@ export function matchUI({ post, page, esc }) {
   });
   return async (data, gateway) => {
     const j = await send({ op: "inspect", ...data });
-    const autoRun = !!gateway?.enabled;
+    const autoRun = !!gateway?.enabled && !j.cutReview;
     const cost =
+      (j.cutReview ? "识别到 " + j.shots.length + " 个候选镜头。先由剧本模型分析缩略帧并合并连续动作。分镜就绪后另行确认视频请求数与用量。\n" : "") +
       "将分析参考片、编辑最多 " +
-      Math.ceil(j.shots.length / 4) +
+      Math.ceil(Math.min(80, j.shots.length) / 4) +
       " 组图片并检查分镜。有差异的分镜每镜最多额外修图两次并复审，按量计费。" +
       (autoRun
         ? "检查通过后自动生成，最多 " +

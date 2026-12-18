@@ -237,3 +237,21 @@ test("仅完整有效的请求时长展示汇总", async () => {
     } finally { t.restore(); }
   }
 });
+
+test("快切视频确认显示合并后的真实请求数和时长，取消不生成", async () => {
+  const job = makeJob({ state: "ready" });
+  job.cutReview = { done:true, starts:Array(41).fill(0), points:[1.2, 2.3] };
+  job.requests = 2;
+  job.requestSeconds = [5, 10];
+  const t = setup(job, [false]);
+  try {
+    await t.flush();
+    assert.match(t.els.get("#mvAssets").innerHTML, /41 个候选镜头 → 8 镜/);
+    t.click("generate");
+    await t.flush();
+    assert.match(t.confirms[0], /2 次 Muse 请求，共申请 15 秒/);
+    assert.deepEqual(t.requests.map(r=>r.op),["status"]);
+  } finally {
+    t.restore();
+  }
+});

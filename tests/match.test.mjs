@@ -21,13 +21,13 @@ test("保留快切、抑制单次闪动并按原片累计帧定位", () => {
   for (const t of s)
     assert.ok(t.keys.every((x) => x >= t.from && x < t.from + t.frames));
 });
-test("超长或过多镜头在调用前拦截，长镜头按帧分段", () => {
+test("超长片拦截，快切片保留候选镜头，长镜头按帧分段", () => {
   assert.throws(() => timeline(61, []));
-  assert.throws(() =>
+  assert.equal(
     timeline(
       21,
       Array.from({ length: 30 }, (_, i) => i * 0.6),
-    ),
+    ).length, 30,
   );
   assert.deepEqual(
     timeline(10, []).map((s) => s.frames),

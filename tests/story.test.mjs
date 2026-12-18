@@ -417,3 +417,49 @@ test("accept仅清指定unverified：快照校验、留痕、防重复，confirm
   await writeFile(".data/match-" + id5 + ".json", JSON.stringify(raw));
   await assert.rejects(match({ op: "accept", id: id5, warnings: [unclear], note }, h), /禁止静态确认/);
 });
+
+test("快切片确认后才分析；合并前后沿用同一任务，等待单独确认视频", async t => {
+  const { match } = await import("../match.mjs");
+  const { h, video, photo } = await env(t);
+  const run = h.run;
+  h.run = async (bin,args) => {
+    const file=args.at(-1);
+    if(file==="-") return [0.3,0.6,0.9].map(x=>"lavfi.scd.time: "+x).join("\n");
+    return run(bin,args);
+  };
+  const calls=[];
+  global.fetch=async(url,options)=>{
+    if(url.endsWith("/images/edits")){
+      calls.push("edit");
+      return Response.json({data:[{b64_json:"ZmFrZQ=="}]});
+    }
+    assert.ok(url.endsWith("/responses"));
+    const body=JSON.parse(options.body);
+    const name=body.text.format.name;
+    calls.push(name);
+    if(name==="shot_boundaries"){
+      assert.equal(body.input[0].content.filter(x=>x.type==="input_image").length,1);
+      assert.equal(body.model,"gpt-test");
+    }
+    const data=name==="shot_boundaries"?{keep:[]}:
+      name==="continuity_check"?{warnings:[]}:
+      {...planFor("钥匙去哪了"),intent:{roles:["both"],lead:1,style:"story",target:"替换钥匙包和女主",music:false}};
+    return Response.json({status:"completed",output:[{content:[{type:"output_text",text:JSON.stringify(data)}]}]});
+  };
+  const j=await match({op:"inspect",video,model:"gpt-test",photos:[photo],director:true},h);
+  assert.equal(j.shots.length,4);
+  assert.equal(j.cutReview.done,false);
+  assert.deepEqual(calls,[]);
+  await match({op:"prepare",id:j.id,autoRun:true},h);
+  let done;
+  for(let i=0;i<100;i++){
+    await new Promise(r=>setTimeout(r,15));
+    done=await match({op:"status",id:j.id},h);
+    if(["paused","ready","review"].includes(done.state))break;
+  }
+  assert.equal(done.state,"ready",done.error);
+  assert.equal(done.cutReview.done,true);
+  assert.equal(done.shots.length,1);
+  assert.deepEqual(done.requestSeconds,[5]);
+  assert.deepEqual(calls,["shot_boundaries","remix_plan","edit","continuity_check"]);
+});

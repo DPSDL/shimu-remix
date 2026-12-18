@@ -36,14 +36,16 @@ function settings() {
     plain,
     enabled: !plain || e.MUSE_ALLOW_HTTP === "true",
     preferVideo: e.MUSE_DEFAULT_VIDEO === "true",
+    unitPrice: Number(e.MUSE_PRICE_PER_SECOND_CNY),
   };
 }
 export function museConfig() {
-  const { enabled, plain, preferVideo } = settings();
+  const { enabled, plain, preferVideo, unitPrice } = settings();
   return {
     enabled: !!enabled,
     plain: !!plain,
     defaultVideo: !!enabled && !!preferVideo,
+    ...(Number.isFinite(unitPrice) && unitPrice > 0 ? { unitPrice } : {}),
   };
 }
 export function mediaUrl(base, path) {

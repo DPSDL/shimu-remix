@@ -51,7 +51,10 @@ export function stageInfo(j) {
   let title,
     next,
     tone = "wait";
-  if (state === "planning") {
+  if (state === "planning" && j.cutReview && !j.cutReview.done) {
+    title = "AI 正在合并 " + count + " 个候选镜头";
+    next = "比较相邻画面，保留换场和动作转折。分镜就绪后再确认视频用量。";
+  } else if (state === "planning") {
     title = j.plan
       ? "正在绘制分镜"
       : frames === count
@@ -209,6 +212,7 @@ function assets(j, n) {
     })
     .join("")}</div>
  ${j.intent ? `<h4>替换方案</h4><p>${esc(j.intent.target)}</p>` : ""}
+ ${j.cutReview ? `<h4>智能拆镜</h4><p>${j.cutReview.starts.length} 个候选镜头 → ${j.cutReview.done ? j.shots.length + " 镜" : "待分析"}</p><details><summary>查看原始切点（秒）</summary><p>${j.cutReview.points.map(x => x.toFixed(2)).join(" · ")}</p></details>` : ""}
  ${j.museReference ? `<h4>Muse 镜头参考 · ${esc(j.museReference.title)}</h4><p>${esc(j.museReference.cue)}</p>` : ""}
  <dl><dt>制片模型</dt><dd>${esc(j.model)}</dd><dt>画面比例</dt><dd>${j.ratio < 0.9 ? "竖屏" : j.ratio > 1.1 ? "横屏" : "方形"}</dd><dt>声音</dt><dd>${j.cast === "auto" && !j.intent ? "自动匹配" : sound}</dd>
  ${req.length ? `<dt>申请时长</dt><dd>${req.join(" + ")} = 共 ${reqTotal} 秒${reqMax > 5 ? `<small>最长 ${reqMax} 秒段为整段请求，失败会影响该段覆盖的全部镜头。</small>` : ""}<small>申请时长为提交参数，不等于实际计费。</small></dd>` : ""}</dl>
@@ -358,7 +362,7 @@ export function workspace(root) {
   return {
     render(job, controls, note) {
       const p = stageInfo(job);
-      const initial = !$("#mvList") || j?.id !== job.id;
+      const initial = !$("#mvList") || j?.id !== job.id || j.shots.length !== job.shots.length;
       if (initial) {
         selected =
           job.state === "review"

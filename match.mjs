@@ -1,3 +1,4 @@
+import { reviewCuts } from "./smart-cuts.mjs";
 import { cameraNote, guidance } from "./public/muse-cues.mjs";
 import { repairShots } from "./repair.mjs";
 import { checkContinuity } from "./ai.mjs";
@@ -42,7 +43,6 @@ export function timeline(duration, points) {
       });
     }
   }
-  ensure(list.length <= 24, "切点超过 24 个，请分段上传以控制费用");
   return list;
 }
 export async function pool(items, count, fn, stop = () => false) {
@@ -141,10 +141,10 @@ export async function inspect(input, h, persist = true) {
     "null",
     "-",
   ]);
-  const shots = timeline(
-    duration,
-    Array.from(info.matchAll(/lavfi.scd.time: ([\d.]+)/g), (m) => +m[1]),
-  );
+  const points = Array.from(info.matchAll(/lavfi.scd.time: ([\d.]+)/g), m => Number(m[1]));
+  const shots = timeline(duration, points);
+  const dense = shots.length > 24 || shots.some((s, i) =>
+    i > 0 && s.detectedCut && s.frames < 15 && shots[i - 1].frames < 15);
   const dims = await h.run("ffprobe", [
     "-v",
     "error",
@@ -172,6 +172,7 @@ export async function inspect(input, h, persist = true) {
     duration,
     state: "quote",
     ...(museReference ? { museReference } : {}),
+    ...(dense ? { cutReview: { points, starts: shots.map(s => s.from), done: false } } : {}),
     videoModel: "muse-video-2.0",
     continuity: persist,
     cast,
@@ -194,6 +195,11 @@ export async function prepare(
   const dir = ".data/" + j.id;
   await mkdir(dir, { recursive: true });
   try {
+    if (j.cutReview && !j.cutReview.done && !j.plan && !sheets) {
+      await reviewCuts(j, h, dir);
+      await checkpoint(j);
+      if (j.pause) return;
+    }
     const products = [];
     for (const [index, photo] of j.photos.entries()) {
       const product = dir + "/product" + index + ".jpg";
@@ -373,6 +379,7 @@ export async function prepare(
       j.plan = result;
       const groups = chains(j.shots, j).flat();
       j.requests = groups.length;
+      if (j.cutReview) j.unitPrice = museConfig().unitPrice;
       j.requestSeconds = groups.map((g) => requestSeconds(j, g));
       await checkpoint(j);
     };
@@ -599,7 +606,7 @@ export async function match(data, h) {
           shots: base.shots.map((s) => ({ ...s, token: randomUUID() })),
         };
         await save(j);
-        return { id: j.id, name: j.name, count: j.shots.length };
+        return { id: j.id, name: j.name, count: j.shots.length, smartCuts: !!j.cutReview };
       }),
     );
   }
@@ -736,7 +743,7 @@ export async function match(data, h) {
       "请先完成动态核对",
     );
   const autoRun =
-    op === "prepare" && j.cast === "auto" && data.autoRun === true;
+    op === "prepare" && j.cast === "auto" && !j.cutReview && data.autoRun === true;
   if (autoRun) ensure(museConfig().enabled, "Muse 暂不可用，请稍后继续");
   const priorState = j.state;
   if (op === "retry") {
