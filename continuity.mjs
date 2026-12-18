@@ -122,7 +122,10 @@ export function checkWarnings(list, count) {
         v.index > count ||
         typeof v.reason !== "string" ||
         !v.reason.trim() ||
-        v.reason.length > 300,
+        v.reason.length > 300 ||
+        // "unverified" means evidence was insufficient, not a confirmed defect.
+        // Legacy records without kind stay confirmed so old behaviour is kept.
+        (v.kind !== undefined && !["confirmed", "unverified"].includes(v.kind)),
     )
   )
     throw Error("连续性质检结果无效");

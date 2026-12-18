@@ -99,6 +99,20 @@ test("质检异常和越界镜号不能当作通过", () => {
   j.review = { warnings: checkWarnings([{ index: 2, reason: "手势跳变" }], 4) };
   assert.equal(matchNotes(j).shots[1].warning, "手势跳变");
 });
+test("证据分级：confirmed/unverified合法，非法kind拒绝，老记录无kind仍合法", () => {
+  const ok = [
+    { index: 1, reason: "商品换成旧包装", kind: "confirmed" },
+    { index: 2, reason: "画面模糊需人工确认", kind: "unverified" },
+    { index: 3, reason: "老记录差异" },
+  ];
+  assert.deepEqual(checkWarnings(ok, 4), ok);
+  assert.throws(() =>
+    checkWarnings([{ index: 1, reason: "差异", kind: "maybe" }], 4),
+  );
+  assert.throws(() =>
+    checkWarnings([{ index: 1, reason: "差异", kind: null }], 4),
+  );
+});
 import { timeline } from "../match.mjs";
 import { makePayload } from "../muse.mjs";
 async function runRef(duration, cuts = []) {

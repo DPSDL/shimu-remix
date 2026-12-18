@@ -87,8 +87,17 @@ export function stageInfo(j) {
     next = "可播放、下载成片，或选择任一镜头对照原片。";
   } else if (state === "review") {
     step = j.review?.dynamic ? 2 : 1;
-    title = j.preview?.audit ? "审片版已生成，AI 复审未通过" : "AI 复审未通过";
-    next = "已保留现有结果，未通过的镜头不会自动放行或重复提交视频。";
+    const issues = j.review?.warnings || [];
+    const unclear =
+      issues.length > 0 && issues.every((w) => w.kind === "unverified");
+    title = unclear
+      ? "画面看不清，需人工确认"
+      : j.preview?.audit
+        ? "审片版已生成，AI 复审未通过"
+        : "AI 复审未通过";
+    next = unclear
+      ? "证据不足不会自动重绘或放行，请人工查看对应镜头后再决定。"
+      : "已保留现有结果，未通过的镜头不会自动放行或重复提交视频。";
   } else if (state === "checked") {
     title = "视频核对完成";
     next = "可以合成已核对的视频。";
@@ -168,7 +177,7 @@ function header(j, p, controls, note) {
    .join("")}</ol>
  <div class="mv-meta"><span>${j.duration.toFixed(2)} 秒　·　${count} 镜${j.requests ? "　·　" + "计划 " + j.requests + " 段视频" : ""}</span><span id="mvSync"></span></div>
  ${repaired.length ? `<div class="mv-warnings">AI 修复通过${repaired.map((a) => `<button data-focus-shot="${a.index - 1}" title="${esc(a.reason)}">第 ${a.index} 镜 ↗</button>`).join("")}</div>` : ""}
- ${warnings.length ? `<div class="mv-warnings">${j.review.accepted ? "已接受差异" : "AI 发现差异"}${warnings.map((w) => `<button data-focus-shot="${w.index - 1}" title="${esc(w.reason)}">第 ${w.index} 镜 ↗</button>`).join("")}</div>` : ""}
+  ${warnings.length ? `<div class="mv-warnings">${j.review.accepted ? "已接受差异" : warnings.every((w) => w.kind === "unverified") ? "证据不足 · 需人工确认" : warnings.some((w) => w.kind === "unverified") ? "AI 发现差异（含需人工确认）" : "AI 发现差异"}${warnings.map((w) => `<button data-focus-shot="${w.index - 1}" title="${esc(w.reason)}">第 ${w.index} 镜${w.kind === "unverified" ? " · 待人工" : ""} ↗</button>`).join("")}</div>` : ""}
  ${note ? `<p role="alert">${esc(note)}</p>` : ""}`;
 }
 function assets(j, n) {

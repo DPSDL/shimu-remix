@@ -187,3 +187,234 @@ test("连续长段动态复审抽查镜内四分点，镜号偏移保留", async
   assert.ok(frames[2] > 5.9 && frames[2] < 6);
   assert.ok(frames.at(-1) < 8);
 });
+test("自动导演审片：同次请求带目标物/动作/兼容性声明，独立看图不盲信yes", async (t) => {
+  const { checkContinuity } = await import("../ai.mjs");
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const cwd = process.cwd(),
+    old = global.fetch;
+  const dir = await mkdtemp(tmpdir() + "/shimu-qa-auto-");
+  t.after(async () => {
+    process.chdir(cwd);
+    global.fetch = old;
+    await rm(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+  await writeFile(".env", "OPENAI_API_KEY=test\nSHIMU_MODEL=gpt-test\n");
+  let bodies = [];
+  global.fetch = async (url, o) => {
+    bodies.push(JSON.parse(o.body));
+    return Response.json({
+      status: "completed",
+      output: [{ content: [{ type: "output_text", text: '{"warnings":[]}' }] }],
+    });
+  };
+  const frame = async () => "image";
+  const shot = { frames: 60, anchor: "a", strip: "s", flow: { scene: 1, link: "scene", cast: "老板", setting: "办公室", start: "手持", end: "递出" } };
+  const plan = { shots: [
+    { action: "拧开矿泉水瓶开始拉花", line: "喝矿泉水吧",
+      swap: { from: "咖啡杯", to: "矿泉水", crossCategory: true },
+      compat: { status: "yes", basis: "瓶装水可手持" } },
+    { action: "镜头缓推窗外", line: "忙碌的一天",
+      swap: { from: "", to: "", crossCategory: false },
+      compat: { status: "unknown", basis: "" } },
+  ] };
+  const j = {
+    model: "gpt-test", cast: "auto", photos: [], plan,
+    intent: { lead: 0, products: [1], style: "precise" },
+    shots: [{ ...shot }, { ...shot }],
+  };
+  const warnings = await checkContinuity(j, false, frame);
+  assert.deepEqual(warnings, []);
+  // 单批一次请求即携带全部证据，无额外调用
+  assert.equal(bodies.length, 1);
+  const texts = bodies[0].input[0].content.filter((c) => c.type === "input_text").map((c) => c.text);
+  const shot1 = JSON.parse(texts.find((x) => x.includes('"镜号":1')));
+  assert.equal(shot1.目标物, "矿泉水");
+  assert.equal(shot1.改编动作, "拧开矿泉水瓶开始拉花");
+  assert.match(shot1.动作兼容性, /导演声称可行/);
+  assert.ok(!("line" in shot1) && !texts.some((x) => x.includes("喝矿泉水吧")));
+  const shot2 = JSON.parse(texts.find((x) => x.includes('"镜号":2')));
+  assert.equal(shot2.动作兼容性, "待核验");
+  assert.match(bodies[0].instructions, /即使标注可行.*独立看图/);
+  assert.match(bodies[0].instructions, /台词与字幕不作为画面证据/);
+  assert.match(bodies[0].instructions, /空镜或商品未出镜本身不是错误/);
+  assert.match(bodies[0].instructions, /不要因证据不足要求重做/);
+  // 老记录无 compat：标记待核验，不报错不新增请求
+  delete plan.shots[0].compat;
+  await checkContinuity(j, false, frame);
+  assert.equal(bodies.length, 2);
+  const legacy = JSON.parse(bodies[1].input[0].content.filter((c) => c.type === "input_text").map((c) => c.text).find((x) => x.includes('"镜号":1')));
+  assert.equal(legacy.动作兼容性, "待核验");
+  // 非自动路径：不注入声明与额外指令，payload保持原样
+  const plain = { model: "gpt-test", cast: "original", photos: [], plan, shots: [{ ...shot }] };
+  await checkContinuity(plain, false, frame);
+  const plainTexts = bodies[2].input[0].content.filter((c) => c.type === "input_text").map((c) => c.text);
+  assert.ok(!plainTexts.some((x) => x.includes("目标物")));
+  assert.doesNotMatch(bodies[2].instructions, /导演声称|独立看图/);
+});
+test("证据不足不重绘：unverified只保留待人工，confirmed仍按原流程修复", async () => {
+  const j = job();
+  j.review.warnings = [
+    { index: 5, reason: "画面模糊需人工确认", kind: "unverified" },
+    { index: 9, reason: "商品仍是旧包装", kind: "confirmed" },
+    { index: 11, reason: "看不清商品标识", kind: "unverified" },
+  ];
+  const calls = [],
+    focuses = [];
+  await repairShots(j, {}, save, {
+    edit: async (j, i) => {
+      calls.push(i);
+      return "new-" + i;
+    },
+    check: async (trial, dynamic, frame, focus) => {
+      focuses.push(focus.map((x) => x.index));
+      return [];
+    },
+  });
+  assert.deepEqual(calls, [9]);
+  assert.deepEqual(focuses, [[9]]);
+  assert.deepEqual(j.review.warnings, [
+    { index: 5, reason: "画面模糊需人工确认", kind: "unverified" },
+    { index: 11, reason: "看不清商品标识", kind: "unverified" },
+  ]);
+  assert.equal(j.shots[8].anchor, "new-9");
+  assert.equal(j.shots[4].anchor, "old-5");
+  assert.equal(j.repairs.filter((a) => a.index !== 9).length, 0);
+});
+test("全部证据不足：零编辑零模型请求，疑点原样保留，人工复查后可清除", async () => {
+  const j = job();
+  const unclear = [
+    { index: 5, reason: "遮挡看不清", kind: "unverified" },
+    { index: 9, reason: "画面模糊需人工确认", kind: "unverified" },
+  ];
+  j.review.warnings = structuredClone(unclear);
+  const deps = { edit: async () => assert.fail("不得重绘"), check: async () => assert.fail("不得发请求") };
+  await repairShots(j, {}, save, deps);
+  await repairShots(j, {}, save, deps);
+  assert.deepEqual(j.review.warnings, unclear);
+  assert.deepEqual(j.shots, job().shots);
+  assert.equal(j.repairs.length, 0);
+  // 人工发起复查（无候选路径）才允许单次核对清除误报
+  j.review.warnings = [...unclear, { index: 11, reason: "老差异" }];
+  j.repairs = [{ index: 11, status: "passed" }];
+  await repairShots(j, {}, save, {
+    edit: async () => assert.fail("不得重绘"),
+    check: async (t, d, f, focus) => {
+      assert.deepEqual(focus.map((x) => x.index), [5, 9, 11]);
+      return [];
+    },
+  });
+  assert.deepEqual(j.review.warnings, []);
+});
+test("复审把明确错配降级为看不清时不再重绘，保留人工确认标记", async () => {
+  const j = job();
+  j.review.warnings = [{ index: 5, reason: "商品错误", kind: "confirmed" }];
+  let calls = 0;
+  await repairShots(j, {}, save, {
+    edit: async () => {
+      calls++;
+      return "new-5";
+    },
+    check: async () => [
+      { index: 5, reason: "候选图仍看不清商标", kind: "unverified" },
+    ],
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(j.review.warnings, [
+    { index: 5, reason: "候选图仍看不清商标", kind: "unverified" },
+  ]);
+  assert.equal(j.repairs[0].status, "rejected");
+  assert.equal(j.shots[4].anchor, "old-5");
+});
+test("老记录无kind保持原行为：照常修复复审，动态复查透传kind", async () => {
+  const j = job();
+  let calls = 0;
+  await repairShots(j, {}, save, {
+    edit: async () => String(++calls),
+    check: async () => [],
+  });
+  assert.equal(calls, 3);
+  assert.deepEqual(j.review.warnings, []);
+  const d = job();
+  d.review.dynamic = true;
+  d.review.warnings = [
+    { index: 5, reason: "看不清", kind: "unverified" },
+    { index: 9, reason: "身份变化", kind: "confirmed" },
+  ];
+  await repairShots(d, {}, save, {
+    edit: async () => assert.fail("动态复查不重绘"),
+    check: async (t, dynamic, f, focus) => {
+      assert.equal(dynamic, true);
+      assert.deepEqual(focus.map((x) => x.index), [5, 9]);
+      return [{ index: 5, reason: "仍看不清", kind: "unverified" }];
+    },
+  });
+  assert.deepEqual(d.review.warnings, [
+    { index: 5, reason: "仍看不清", kind: "unverified" },
+  ]);
+});
+test("审片schema强制kind分级，看不清与确认错配走不同字段值", async (t) => {
+  const { checkContinuity } = await import("../ai.mjs");
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const cwd = process.cwd(),
+    old = global.fetch;
+  const dir = await mkdtemp(tmpdir() + "/shimu-qa-kind-");
+  t.after(async () => {
+    process.chdir(cwd);
+    global.fetch = old;
+    await rm(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+  await writeFile(".env", "OPENAI_API_KEY=test\nSHIMU_MODEL=gpt-test\n");
+  let body;
+  global.fetch = async (url, o) => {
+    body = JSON.parse(o.body);
+    return Response.json({
+      status: "completed",
+      output: [
+        {
+          content: [
+            {
+              type: "output_text",
+              text: JSON.stringify({
+                warnings: [
+                  { index: 1, reason: "瓶身仍是咖啡杯", kind: "confirmed" },
+                  { index: 2, reason: "画面模糊需人工确认", kind: "unverified" },
+                ],
+              }),
+            },
+          ],
+        },
+      ],
+    });
+  };
+  const shot = { frames: 60, anchor: "a", strip: "s", flow: { scene: 1, link: "scene", cast: "老板", setting: "办公室", start: "手持", end: "递出" } };
+  const j = {
+    model: "gpt-test", cast: "auto", photos: [],
+    plan: { shots: [
+      { action: "拧开矿泉水瓶喝水", swap: { from: "咖啡杯", to: "矿泉水", crossCategory: true }, compat: { status: "yes", basis: "瓶装水可手持" } },
+      { action: "镜头缓推", swap: { from: "", to: "", crossCategory: false }, compat: { status: "unknown", basis: "" } },
+    ] },
+    shots: [{ ...shot }, { ...shot }],
+  };
+  const result = await checkContinuity(j, false, async () => "image");
+  assert.deepEqual(result, [
+    { index: 1, reason: "瓶身仍是咖啡杯", kind: "confirmed" },
+    { index: 2, reason: "画面模糊需人工确认", kind: "unverified" },
+  ]);
+  const item = body.text.format.schema.properties.warnings.items;
+  assert.deepEqual(item.properties.kind.enum, ["confirmed", "unverified"]);
+  assert.ok(item.required.includes("kind"));
+  assert.match(body.instructions, /确有差异用confirmed/);
+  assert.match(body.instructions, /无法看清用unverified/);
+  assert.match(body.instructions, /不得把看不清当成错误/);
+  assert.match(body.instructions, /画面与声明不符时以画面为准/);
+  assert.match(body.instructions, /跨镜脸型发型/);
+  // 复审焦点文本告知unverified只是看不清，不是已证实错误
+  await checkContinuity(j, false, async () => "image", [
+    { index: 2, reason: "画面模糊需人工确认", kind: "unverified" },
+  ]);
+  assert.match(body.input[0].content.at(-1).text, /unverified的疑点只是看不清/);
+});

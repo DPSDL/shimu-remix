@@ -36,3 +36,29 @@ test("暂停与待确认状态不能显示为正常生成", () => {
   assert.match(stageInfo({ ...base, state: "review" }).title, /复审未通过/);
   assert.match(stageInfo({ ...base, pause: true }).title, /暂停/);
 });
+test("审片看不清与确认错配分开提示，老记录保持原提示", () => {
+  const unclear = {
+    ...base,
+    state: "review",
+    review: { warnings: [{ index: 1, reason: "看不清", kind: "unverified" }] },
+  };
+  assert.match(stageInfo(unclear).title, /需人工确认/);
+  assert.doesNotMatch(stageInfo(unclear).title, /复审未通过/);
+  const mixed = {
+    ...base,
+    state: "review",
+    review: {
+      warnings: [
+        { index: 1, reason: "看不清", kind: "unverified" },
+        { index: 2, reason: "错配", kind: "confirmed" },
+      ],
+    },
+  };
+  assert.match(stageInfo(mixed).title, /复审未通过/);
+  const legacy = {
+    ...base,
+    state: "review",
+    review: { warnings: [{ index: 1, reason: "老记录差异" }] },
+  };
+  assert.match(stageInfo(legacy).title, /复审未通过/);
+});

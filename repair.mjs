@@ -188,6 +188,10 @@ export async function repairShots(
     ).values(),
   ];
   let pending = unique(review.warnings);
+  // Only a confirmed mismatch may spend an edit. "unverified" means the review
+  // could not see clearly; it is surfaced for humans, never auto-redrawn.
+  // Legacy warnings without kind keep the old behaviour and count as confirmed.
+  const confirmed = (list) => list.filter((w) => w.kind !== "unverified");
   if (review.dynamic) {
     if (pending.length && !j.pause) {
       const result = unique(await check(j, true, h.frame, pending));
@@ -197,9 +201,9 @@ export async function repairShots(
   }
   if (j.shots.some((s) => s.clip || s.remote || s.shortClip))
     throw Error("已有视频提交，禁止覆盖分镜");
-  for (let round = 1; round <= 2 && pending.length && !j.pause; round++) {
+  for (let round = 1; round <= 2 && confirmed(pending).length && !j.pause; round++) {
     const candidates = [];
-    for (const w of pending) {
+    for (const w of confirmed(pending)) {
       if (j.pause) return;
       const s = j.shots[w.index - 1];
       const prior = attempts.filter((a) => a.index === w.index);

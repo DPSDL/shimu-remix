@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { editDirection, scriptDirection } from "../direction.mjs";
+import { editDirection, scriptDirection, resolveIntent, swapCheck, rewriteRule } from "../direction.mjs";
 import { tempoForCuts, soundtrack } from "../score.mjs";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,6 +18,103 @@ test("换主角与保留原人物分别由剧本和图片编辑共同约束", ()
     /Keep the original identities/,
   );
   assert.match(scriptDirection("original"), /反应/);
+});
+test("独立人像优先做主角，lead冲突自动纠正，只传模特图仍可换人，路人不换脸", () => {
+  const base = { target: "换主角", style: "story", music: false };
+  const solo = resolveIntent({ ...base, roles: ["product", "person"], lead: 2 }, 2);
+  assert.equal(solo.independentLead, true);
+  assert.match(editDirection("2×2", solo), /standalone portrait/);
+  assert.match(editDirection("2×2", solo), /never supporting actors or bystanders/);
+  // roles=[both,person] 而模型错选 lead=1：确定性纠正到独立人像，target 矛盾被声明压制
+  const conflict = resolveIntent({ ...base, roles: ["both", "person"], lead: 1, target: "用图1模特换女主并换水" }, 2);
+  assert.equal(conflict.lead, 2);
+  assert.equal(conflict.independentLead, true);
+  const prompt = editDirection("2×2", conflict);
+  assert.match(prompt, /IMAGE 3 \(a standalone portrait\)/);
+  assert.match(prompt, /target中与之矛盾的换脸表述一律忽略/);
+  const modelOnly = resolveIntent({ ...base, roles: ["both"], lead: 1 }, 1);
+  assert.equal(modelOnly.independentLead, false);
+  assert.equal(modelOnly.lead, 1);
+  assert.match(editDirection("2×2", modelOnly), /adult lead identity/);
+  assert.match(scriptDirection("auto"), /lead优先选独立成年人物照/);
+  assert.match(scriptDirection("auto"), /只传模特图仍可换人/);
+  assert.match(scriptDirection("auto"), /背景路人的脸/);
+});
+test("结构化换品闸门：包含式改写放行，跨类残留拦截，无声明不笼统拒绝", () => {
+  assert.match(scriptDirection("auto"), /禁止把source描述直接当新动作/);
+  assert.match(rewriteRule, /每镜输出swap/);
+  const shot = (over) => ({
+    index: 1, title: "冲突", product: 1,
+    source: "老板在办公室递出咖啡杯",
+    action: "老板在办公室递出矿泉水",
+    line: "喝口水再谈", startPose: "手持矿泉水", endPose: "递出矿泉水",
+    swap: { from: "咖啡杯", to: "矿泉水", crossCategory: true },
+    ...over,
+  });
+  // 共用场景词“办公室”与包含式改写“瓶盖”→“矿泉水瓶盖”必须通过
+  assert.deepEqual(swapCheck({ shots: [shot()] }).bad, []);
+  assert.deepEqual(swapCheck({ shots: [shot({
+    source: "女人拧开瓶盖",
+    action: "女人拧开矿泉水瓶盖", startPose: "手持矿泉水瓶", endPose: "瓶盖打开",
+    swap: { from: "瓶盖", to: "矿泉水瓶盖", crossCategory: true },
+  })] }).bad, []);
+  // 跨类换品仍演旧商品：识别错配
+  const stale = swapCheck({ shots: [shot({
+    source: "男子拿咖啡杯",
+    action: "他端起拿铁继续拉花", line: "拉花好看", startPose: "手持咖啡杯", endPose: "举杯",
+    swap: { from: "咖啡杯", to: "矿泉水", crossCategory: true },
+  })] });
+  assert.equal(stale.bad.length, 1);
+  assert.match(stale.bad[0].reasons.join(), /咖啡杯|矿泉水/);
+  // 同品类换品牌：from 残留不算错（crossCategory=false），但 to 必须出现
+  assert.deepEqual(swapCheck({ shots: [shot({
+    action: "递出新品牌咖啡杯", startPose: "手持咖啡杯",
+    swap: { from: "咖啡杯", to: "咖啡杯", crossCategory: false },
+  })] }).bad, []);
+  // 无 swap 声明：进 unknown 待人工复核，不阻断也不声称已核验
+  const noDecl = swapCheck({ shots: [shot({ swap: undefined })] });
+  assert.deepEqual(noDecl.bad, []);
+  assert.deepEqual(noDecl.unknown, [1]);
+});
+test("台词不算画面证据：line含目标物不能替错误动作过关", () => {
+  const shot = {
+    index: 1, title: "冲突", product: 1,
+    source: "老板在办公室递出咖啡杯",
+    action: "他端起拿铁继续拉花", line: "喝矿泉水吧",
+    startPose: "", endPose: "",
+    swap: { from: "咖啡杯", to: "矿泉水", crossCategory: true },
+  };
+  const r = swapCheck({ shots: [shot] });
+  assert.equal(r.bad.length, 1);
+  assert.match(r.bad[0].reasons.join(), /未见目标物「矿泉水」/);
+});
+test("compat声明：明确不兼容拦截，未知/缺证据只标记，老记录无compat不误伤", () => {
+  const base = {
+    index: 1, title: "演示", product: 1,
+    source: "男子拉花", action: "拧开矿泉水瓶开始拉花", line: "",
+    startPose: "手持矿泉水瓶", endPose: "举杯",
+    swap: { from: "咖啡杯", to: "矿泉水", crossCategory: true },
+  };
+  // 动作物理不可行，导演自declare no：即使to出现在画面字段也拦截
+  const no = swapCheck({ shots: [{ ...base, compat: { status: "no", basis: "矿泉水无法拉花" } }] });
+  assert.equal(no.bad.length, 1);
+  assert.match(no.bad[0].reasons.join(), /不兼容/);
+  // yes且有依据：放行且不进证据不足名单
+  const yes = swapCheck({ shots: [{ ...base, action: "拧开矿泉水瓶喝水", compat: { status: "yes", basis: "瓶装水可拧盖饮用" } }] });
+  assert.deepEqual(yes.bad, []);
+  assert.deepEqual(yes.compatUnknown, []);
+  // unknown（空镜/商品未出镜）与yes但无依据：只标记待复核，不阻断
+  const cutaway = swapCheck({ shots: [{ ...base, compat: { status: "unknown", basis: "" } }] });
+  assert.deepEqual(cutaway.bad, []);
+  assert.deepEqual(cutaway.compatUnknown, [1]);
+  const noBasis = swapCheck({ shots: [{ ...base, compat: { status: "yes", basis: " " } }] });
+  assert.deepEqual(noBasis.bad, []);
+  assert.deepEqual(noBasis.compatUnknown, [1]);
+  // 老记录：完全没有compat字段，只标记，不影响原有放行
+  const legacy = swapCheck({ shots: [base] });
+  assert.deepEqual(legacy.bad, []);
+  assert.deepEqual(legacy.compatUnknown, [1]);
+  assert.match(rewriteRule, /每镜另输出compat/);
 });
 test("配乐覆盖整条时间轴，规则快切落在节拍上，原声不混入合成音乐", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "shimu-score-"));

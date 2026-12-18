@@ -73,3 +73,97 @@ test("默认官方接口，自定义网关限定 HTTPS", async () => {
   ])
     assert.throws(() => modelBase(x));
 });
+test("真实调用链：adapt 智能导演结构化 swap 闸门与 lead 冲突纠正", async (t) => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const cwd = process.cwd(),
+    old = global.fetch;
+  const dir = await mkdtemp(tmpdir() + "/shimu-swap-");
+  t.after(async () => {
+    process.chdir(cwd);
+    global.fetch = old;
+    await rm(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+  await writeFile(".env", "OPENAI_API_KEY=test-key\nSHIMU_MODELS=gpt-test\n");
+  const shot = (over) => ({
+    index: 1, title: "冲突", source: "老板在办公室递出咖啡杯",
+    action: "老板在办公室递出矿泉水", line: "喝口水再谈", product: 1,
+    scene: 1, link: "scene", cast: "老板", setting: "办公室",
+    startPose: "手持矿泉水", endPose: "递出矿泉水",
+    swap: { from: "咖啡杯", to: "矿泉水", crossCategory: true },
+    compat: { status: "yes", basis: "瓶装水可手持递出饮用" },
+    ...over,
+  });
+  let reply, bodies = [];
+  global.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    bodies.push(body);
+    return Response.json({
+      status: "completed",
+      output: [{ content: [{ type: "output_text", text: JSON.stringify(reply) }] }],
+    });
+  };
+  const data = {
+    model: "gpt-test", video: "v.mp4", photos: ["a.jpg", "b.jpg"],
+    brief: "农夫山泉饮用天然水550ml", segments: [2], cast: "auto",
+    sound: "natural", continuity: true, cuts: [false],
+  };
+  const intent = {
+    roles: ["both", "person"], lead: 1, target: "用图1模特换女主并换成矿泉水",
+    style: "story", music: false,
+  };
+  const frame = async () => "data:image/jpeg;base64,x";
+  // 1) 正常改写 + lead 冲突：通过且 lead 纠正为独立人像2
+  reply = { summary: "递水化解冲突", intent, shots: [shot()] };
+  const ok = await adapt(data, frame, ["data:image/jpeg;base64,x"]);
+  assert.equal(ok.intent.lead, 2);
+  assert.equal(ok.intent.independentLead, true);
+  assert.deepEqual(ok.swapUnknown, []);
+  assert.deepEqual(ok.compatUnknown, []);
+  assert.ok(bodies.at(-1).text.format.schema.properties.shots.items.properties.swap);
+  assert.ok(bodies.at(-1).text.format.schema.properties.shots.items.properties.compat);
+  assert.match(bodies.at(-1).instructions, /每镜输出swap/);
+  assert.match(bodies.at(-1).instructions, /每镜另输出compat/);
+  // 2) 跨类残留旧动作：生成前被拦截，报错点名镜号
+  reply = {
+    summary: "s", intent,
+    shots: [shot({
+      source: "男子拿咖啡杯", action: "他端起拿铁继续拉花",
+      line: "拉花好看", startPose: "手持咖啡杯", endPose: "举杯",
+    })],
+  };
+  await assert.rejects(adapt(data, frame, ["x"]), /错配.*镜1|镜1.*错配/s);
+  // 3) 无 swap 声明：不笼统拒绝，标记待人工复核
+  reply = { summary: "s", intent, shots: [shot({ swap: undefined })] };
+  delete reply.shots[0].swap;
+  const unknown = await adapt(data, frame, ["x"]);
+  assert.deepEqual(unknown.swapUnknown, [1]);
+  // 4) 台词含目标物但画面动作错：台词不能掩盖，仍拦截
+  reply = {
+    summary: "s", intent,
+    shots: [shot({
+      action: "他端起拿铁继续拉花", line: "喝矿泉水吧",
+      startPose: "", endPose: "",
+    })],
+  };
+  await assert.rejects(adapt(data, frame, ["x"]), /错配.*镜1/s);
+  // 5) 导演declare动作不兼容（矿泉水拉花）：同次请求内拦截，不加请求
+  const calls = bodies.length;
+  reply = {
+    summary: "s", intent,
+    shots: [shot({
+      action: "拧开矿泉水瓶开始拉花", startPose: "手持矿泉水瓶",
+      compat: { status: "no", basis: "矿泉水无法拉花" },
+    })],
+  };
+  await assert.rejects(adapt(data, frame, ["x"]), /不兼容.*镜1|镜1.*不兼容/s);
+  assert.equal(bodies.length, calls + 1);
+  // 6) compat unknown（空镜）：放行并标记证据不足
+  reply = {
+    summary: "s", intent,
+    shots: [shot({ compat: { status: "unknown", basis: "" } })],
+  };
+  const flagged = await adapt(data, frame, ["x"]);
+  assert.deepEqual(flagged.compatUnknown, [1]);
+});
