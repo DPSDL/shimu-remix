@@ -148,7 +148,8 @@ test("真实调用链：adapt 智能导演结构化 swap 闸门与 lead 冲突�
     })],
   };
   await assert.rejects(adapt(data, frame, ["x"]), /错配.*镜1/s);
-  // 5) 导演declare动作不兼容（矿泉水拉花）：同次请求内拦截，不加请求
+  // 5) 导演declare动作不兼容（矿泉水拉花）：一次有上限定向纠错后仍no则拦截，
+  //    只多这一次纠错请求，不整段重跑（本轮契约：坏镜一次定向补正+严格复检）
   const calls = bodies.length;
   reply = {
     summary: "s", intent,
@@ -157,8 +158,17 @@ test("真实调用链：adapt 智能导演结构化 swap 闸门与 lead 冲突�
       compat: { status: "no", basis: "矿泉水无法拉花" },
     })],
   };
+  const fixStub = global.fetch;
+  let n = 0;
+  global.fetch = async (url, o) => {
+    n++;
+    if (n === 1) return fixStub(url, o);
+    return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify({ shots: [{ index: 1, action: "拧开矿泉水瓶开始拉花", startPose: "手持矿泉水瓶", endPose: "拉花", swap: { from: "咖啡杯", to: "矿泉水", crossCategory: true }, compat: { status: "no", basis: "矿泉水无法拉花" } }] }) }] }] });
+  };
   await assert.rejects(adapt(data, frame, ["x"]), /不兼容.*镜1|镜1.*不兼容/s);
+  global.fetch = fixStub;
   assert.equal(bodies.length, calls + 1);
+  assert.equal(n, 2);
   // 6) compat unknown（空镜）：放行并标记证据不足
   reply = {
     summary: "s", intent,
@@ -166,4 +176,67 @@ test("真实调用链：adapt 智能导演结构化 swap 闸门与 lead 冲突�
   };
   const flagged = await adapt(data, frame, ["x"]);
   assert.deepEqual(flagged.compatUnknown, [1]);
+});
+test("adapt换品闸门：编辑指令无损归一放行；坏镜一次定向纠错后严格复检，不整段重跑", async (t) => {
+  const { adapt } = await import("../ai.mjs");
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const cwd = process.cwd(), old = global.fetch;
+  const dir = await mkdtemp(tmpdir() + "/shimu-fix-");
+  t.after(async () => { process.chdir(cwd); global.fetch = old; await rm(dir, { recursive: true, force: true }); });
+  process.chdir(dir);
+  await writeFile(".env", "OPENAI_API_KEY=test\nSHIMU_MODEL=gpt-test\n");
+  const intent = { roles: ["product"], lead: 0, target: "绿杯换矿泉水", style: "story", music: false };
+  const shot = (i, over) => ({
+    index: i, title: "t", source: "桌上有绿杯", action: "老板指着农夫山泉矿泉水说话",
+    line: "看这个", product: 1, scene: 1, link: i === 1 ? "scene" : "cut",
+    cast: "老板", setting: "办公室", startPose: "农夫山泉矿泉水在桌面", endPose: "手势自然",
+    swap: { from: "绿杯", to: "农夫山泉矿泉水", crossCategory: true },
+    compat: { status: "yes", basis: "瓶装水可静置桌面" }, ...over,
+  });
+  const data = { model: "gpt-test", video: "v.mp4", photos: ["a.png"], brief: "农夫山泉380ml", segments: [2, 2], cast: "auto", sound: "natural", continuity: true, cuts: [false, true] };
+  const frame = async () => "x";
+  let replies = [], bodies = [];
+  global.fetch = async (url, o) => {
+    bodies.push(JSON.parse(o.body));
+    return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify(replies.shift()) }] }] });
+  };
+  // 1) 编辑过程描述 + 明确swap声明：无损归一后通过，仅1次请求
+  replies = [{ summary: "s", intent, shots: [
+    shot(1, { action: "老板将绿杯替换为农夫山泉矿泉水后说话", startPose: "把绿杯换成农夫山泉矿泉水" }),
+    shot(2),
+  ] }];
+  const ok = await adapt(data, frame, ["x", "x"]);
+  assert.equal(bodies.length, 1);
+  assert.ok(!ok.shots[0].action.includes("绿杯"));
+  assert.deepEqual(ok.compatUnknown, []);
+  // 2) 真实残留：仅对坏镜一次定向纠错，复检通过后放行，共2次请求，纠错请求只含坏镜
+  replies = [
+    { summary: "s", intent, shots: [shot(1), shot(2, { action: "老板端起绿杯喝水", startPose: "手持绿杯" })] },
+    { shots: [{ index: 2, action: "老板指着农夫山泉矿泉水说话", startPose: "农夫山泉矿泉水在桌面", endPose: "手势自然", swap: { from: "绿杯", to: "农夫山泉矿泉水", crossCategory: true }, compat: { status: "yes", basis: "瓶装水可静置桌面" } }] },
+  ];
+  bodies = [];
+  const fixed = await adapt(data, frame, ["x", "x"]);
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[1].text.format.name, "swap_fix");
+  const payload = JSON.parse(bodies[1].input[0].content[0].text);
+  assert.deepEqual(payload.待修正.map((s) => s.index), [2]);
+  assert.ok(payload.待修正[0].reasons.length);
+  assert.match(bodies[1].instructions, /只重写action、startPose、endPose、swap、compat/);
+  assert.equal(fixed.shots[1].action, "老板指着农夫山泉矿泉水说话");
+  assert.equal(fixed.shots[0].action, shot(1).action); // 通过镜未被改动
+  // 3) 纠错后仍错配：严格拦截点名镜号，不再追加请求
+  replies = [
+    { summary: "s", intent, shots: [shot(1), shot(2, { action: "老板端起绿杯喝水", startPose: "手持绿杯" })] },
+    { shots: [{ index: 2, action: "老板仍端着绿杯", startPose: "手持绿杯", endPose: "举杯", swap: { from: "绿杯", to: "农夫山泉矿泉水", crossCategory: true }, compat: { status: "yes", basis: "x" } }] },
+  ];
+  bodies = [];
+  await assert.rejects(adapt(data, frame, ["x", "x"]), /镜2.*定向纠错后仍未通过|定向纠错后仍未通过.*镜2/s);
+  assert.equal(bodies.length, 2);
+  // 4) 纠错漏镜：拒绝，不猜测补全
+  replies = [
+    { summary: "s", intent, shots: [shot(1), shot(2, { action: "老板端起绿杯喝水", startPose: "手持绿杯" })] },
+    { shots: [] },
+  ];
+  await assert.rejects(adapt(data, frame, ["x", "x"]), /定向纠错未覆盖/);
 });

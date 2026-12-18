@@ -1,19 +1,29 @@
 // Each chain is one uninterrupted take. Different camera angles can run concurrently.
+// Lossless cleanup only: trim whitespace on text fields. Values are never
+// invented; empty or over-limit fields still fail with shot number and field.
 export function linkShots(j) {
   const scenes = new Map();
+  const limits = { cast: 180, setting: 180, startPose: 180, endPose: 180 };
   j.shots.forEach((s, i) => {
     const p = j.plan.shots[i],
       prev = j.plan.shots[i - 1];
+    for (const k of Object.keys(limits))
+      if (typeof p[k] === "string") p[k] = p[k].trim();
+    const bad = [];
+    if (!["continue", "cut", "scene"].includes(p.link)) bad.push("link");
     if (
-      !["continue", "cut", "scene"].includes(p.link) ||
       !Number.isInteger(p.scene) ||
       p.scene < 1 ||
-      p.scene > j.shots.length ||
-      !["cast", "setting", "startPose", "endPose"].every(
-        (k) => typeof p[k] === "string" && p[k].trim() && p[k].length <= 180,
-      )
+      p.scene > j.shots.length
     )
-      throw Error("场景或动作衔接信息不完整，请检查分镜");
+      bad.push("scene");
+    for (const [k, max] of Object.entries(limits))
+      if (typeof p[k] !== "string" || !p[k] || p[k].length > max)
+        bad.push(k + (typeof p[k] === "string" && p[k].length > max ? "超" + max + "字" : "为空"));
+    if (bad.length)
+      throw Error(
+        "场景或动作衔接信息不完整（镜" + (i + 1) + "：" + bad.join("、") + "），请检查分镜",
+      );
     const same = prev && prev.scene === p.scene;
     const link = !same
       ? "scene"

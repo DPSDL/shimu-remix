@@ -142,3 +142,26 @@ test("配乐覆盖整条时间轴，规则快切落在节拍上，原声不混�
   assert.ok(source.includes("1:a:0"));
   assert.ok(!source.some((x) => x.includes("amix")));
 });
+test("无损归一：明确的替换指令改写为最终形态，真实残留仍拦截，不猜不硬编码", async () => {
+  const { normalizeSwap } = await import("../direction.mjs");
+  assert.match(rewriteRule, /替换完成后的可见画面/);
+  assert.match(rewriteRule, /禁止出现「替换」/);
+  const shot = (over) => ({
+    index: 1, action: "老板将绿杯替换为农夫山泉矿泉水，桌面固定位置",
+    startPose: "把绿杯换成农夫山泉矿泉水后静置桌面", endPose: "农夫山泉矿泉水静置桌面",
+    source: "桌上有绿杯", swap: { from: "绿杯", to: "农夫山泉矿泉水", crossCategory: true },
+    compat: { status: "yes", basis: "瓶装水可静置桌面" }, ...over,
+  });
+  const plan = { shots: [shot()] };
+  assert.deepEqual(normalizeSwap(plan), [1]);
+  assert.ok(!plan.shots[0].action.includes("绿杯"));
+  assert.ok(!plan.shots[0].startPose.includes("绿杯"));
+  assert.deepEqual(swapCheck(plan).bad, []);
+  // 无声明或from=to不动；含糊残留不归一、仍被严格闸门拦截
+  const vague = { shots: [shot({ action: "老板拿起绿杯旁的农夫山泉矿泉水", startPose: "手持农夫山泉矿泉水", swap: { from: "", to: "农夫山泉矿泉水", crossCategory: false } })] };
+  assert.deepEqual(normalizeSwap(vague), []);
+  assert.equal(swapCheck(vague).bad.length, 0); // from空无残留断言，画面审片兜底
+  const real = { shots: [shot({ action: "老板端起绿杯喝水", startPose: "手持绿杯", swap: { from: "绿杯", to: "农夫山泉矿泉水", crossCategory: true } })] };
+  assert.deepEqual(normalizeSwap(real), []);
+  assert.equal(swapCheck(real).bad.length, 1);
+});

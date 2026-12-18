@@ -180,3 +180,17 @@ test("申请长段但网关只回5秒时保留结果并暂停，避免慢放和�
  for(let i=0;i<2;i++)await assert.rejects(animate(j,{},send,async()=>{}),/返回.*时长不足/);
  assert.equal(calls,1);assert.equal(j.shots[0].shortClip.id,"short.mp4");assert.ok(!j.shots[0].clip);
 });
+test("衔接校验点名镜号与字段，空白无损清理，超限与空值不猜测补全", () => {
+  const j = sample();
+  j.plan.shots[1].cast = "  同一模特  ";
+  linkShots(j);
+  assert.equal(j.plan.shots[1].cast, "同一模特");
+  j.plan.shots[2].startPose = "长".repeat(181);
+  assert.throws(() => linkShots(j), /镜3.*startPose超180字/);
+  j.plan.shots[2].startPose = "抬手";
+  j.plan.shots[3].setting = "   ";
+  assert.throws(() => linkShots(j), /镜4.*setting为空/);
+  j.plan.shots[3].setting = "客厅";
+  j.plan.shots[0].link = "jump";
+  assert.throws(() => linkShots(j), /镜1.*link/);
+});
