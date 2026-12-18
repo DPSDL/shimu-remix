@@ -83,12 +83,19 @@ test("模拟 Muse 中途暂停后沿用令牌，从断点继续，已生成镜�
       );
       return { id: "film" };
     },
-    works: { publish: (f) => f },
+    works: {
+      publish: (f) => {
+        assert.equal(f.silent, true);
+        assert.equal(f.voice, false);
+        assert.equal(f.sound, "natural");
+        return f;
+      },
+    },
   };
   await produce(j, async () => {}, h);
   assert.equal(j.done, 1);
   j.pause = false;
-  assert.equal((await produce(j, async () => {}, h)).id, "film");
+  assert.match((await produce(j, async () => {}, h)).name, /无声/);
   assert.deepEqual(calls, j.tokens);
 });
 import { genres } from "../public/genres.mjs";
@@ -99,6 +106,23 @@ test("创作页没有阻塞进度弹窗，提交走后台", async () => {
     js = await readFile("public/home.mjs", "utf8");
   assert.doesNotMatch(html + js, /正在复刻|showModal\(|<dialog/);
   assert.match(js, /await submit\(/);
+});
+test("成片预览静音有提示且可点击开声；作品页与批量静帧标注无声", async () => {
+  const home = await readFile("public/home.mjs", "utf8"),
+    match = await readFile("public/match.mjs", "utf8"),
+    series = await readFile("public/series.mjs", "utf8"),
+    details = await readFile("public/details.mjs", "utf8");
+  assert.match(home, /autoplay muted/);
+  assert.match(home, /已静音自动播放/);
+  assert.match(home, /本片没有可用原声/);
+  assert.match(home, /v\.muted = false/);
+  assert.match(home, /此成片无声/);
+  assert.match(match, /data-replay/);
+  assert.match(match, /v\.muted = false/);
+  assert.match(match, /配乐不会替代台词/);
+  assert.match(series, /静音静帧换品预览/);
+  assert.match(details, /有声重播/);
+  assert.match(details, /此成片无人声台词/);
 });
 test("全部影视题材传入实际视频请求，每镜独立推进剧情", async () => {
   const prompts = new Set();

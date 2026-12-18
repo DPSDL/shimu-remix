@@ -20,7 +20,7 @@ export function dialogue(line, i, host) {
     if (
       !cast.includes(speaker) ||
       (!match && rows.length > 1) ||
-      /(阿禾|芽宝|歪歪|咕探)[：:]/.test(text)
+      /(阿禾|芽宝|歪歪|咕探|岚博士)[：:]/.test(text)
     )
       throw Error("请用阿禾：或" + name + "：开头，换人请换行");
     if (!lengthOf(text)) throw Error("缺少对白");

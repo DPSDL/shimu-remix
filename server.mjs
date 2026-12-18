@@ -2,6 +2,7 @@ import { queue, limit } from "./queue.mjs";
 import { submission, produce } from "./background.mjs";
 import { series } from "./series.mjs";
 import { orbitQueue } from "./orbit.mjs";
+import { orbitFilm } from "./orbit-film.mjs";
 import { match } from "./match.mjs";
 import { library } from "./works.mjs";
 import { archive, inspect, master } from "./factory.mjs";
@@ -23,6 +24,27 @@ process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 await mkdir(".data/works", { recursive: true });
 const works = library(".data");
 const orbit = orbitQueue(".data/orbit", { frame, media, input, run });
+// Server-private scratch space for AIFF/PCM intermediates; never served by
+// /media and never mixed into the public media id namespace.
+const tmpRoot = ".data/private";
+await mkdir(tmpRoot, { recursive: true, mode: 0o700 });
+const orbitCut = orbitFilm(".data/orbit-film", {
+  sourceDir: ".data/orbit",
+  media,
+  input,
+  run,
+  probe,
+  frame,
+  normalize,
+  works,
+  lastFrame,
+  sliceClip,
+  tmp: async () => {
+    const dir = tmpRoot + "/" + randomUUID();
+    await mkdir(dir, { mode: 0o700 });
+    return dir;
+  },
+});
 const port = Number(process.env.PORT || 4386),
   host = "127.0.0.1:" + port;
 const types = {
@@ -458,6 +480,72 @@ async function normalize(temp, seconds, episode = false) {
     throw e;
   }
 }
+// 2.0 剧情段：取上一段有效结尾的真实画面（倒数0.12秒内最后一帧）作下段首帧。
+// 返回持久化媒体ID（.data/uuid.jpg），由 h.frame 编码后发送；不接受外部URL。
+async function lastFrame(clip) {
+  const path = media(clip);
+  check(/\.(mp4|mov|webm)$/.test(path));
+  const meta = await probe(path);
+  const dur = Number(meta.format.duration);
+  check(dur > 0.3, "上一段素材过短，无法提取结尾画面");
+  const id = randomUUID() + ".jpg";
+  await run("ffmpeg", [
+    "-loglevel", "error",
+    "-ss", String(Math.max(0, dur - 0.12)),
+    ...input(path),
+    "-frames:v", "1",
+    "-an",
+    "-vf", "scale=512:512:force_original_aspect_ratio=decrease",
+    "-q:v", "3",
+    media(id),
+  ]);
+  check((await stat(media(id))).size > 0, "结尾画面为空");
+  return id;
+}
+// 把段素材按原22镜时间线切回单镜；保留段内原声供逐句核对。
+// 直接按30fps时间轴取帧（与合成端 shotFrames 同一公式），累计恒等于1530帧，
+// 不受25fps换算的浮点/取整漂移影响；合成端会统一重采样到30fps。
+async function sliceClip(clip, offset, seconds) {
+  const src = media(clip);
+  check(/\.(mp4|mov|webm)$/.test(src) && seconds > 0);
+  const meta = await probe(src);
+  const hasAudio = meta.streams.some((x) => x.codec_type === "audio");
+  const frames = Math.round(seconds * 30);
+  check(Math.abs(frames / 30 - seconds) < 1e-6, "镜头时长须为30fps整帧");
+  const id = randomUUID() + ".mp4";
+  try {
+    await run("ffmpeg", [
+      "-loglevel", "error",
+      "-ss", String(Math.round(offset * 30) / 30),
+      ...input(src),
+      "-map", "0:v:0",
+      ...(hasAudio
+        ? ["-map", "0:a:0", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2"]
+        : ["-an"]),
+      "-vf",
+      "fps=30,tpad=stop_mode=clone:stop_duration=0.3,trim=end_frame=" +
+        frames + ",setpts=N/30/TB",
+      "-frames:v", String(frames),
+      "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+      "-movflags", "+faststart",
+      media(id),
+    ]);
+    const out = JSON.parse(
+      await run("ffprobe", [
+        "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=nb_frames", "-of", "json", ...input(media(id)),
+      ]),
+    );
+    check(
+      Number(out.streams[0].nb_frames) === frames,
+      "剧情段切分帧数不符，请核对任务",
+    );
+    return { id, originalAudio: hasAudio };
+  } catch (e) {
+    await rm(media(id), { force: true });
+    throw e;
+  }
+}
 async function muse(req) {
   check(Number(req.headers["content-length"]) <= 32000);
   const chunks = [];
@@ -648,6 +736,16 @@ http
           res.end(JSON.stringify(result));
           return;
         }
+        if (path === "/orbit-film") {
+          check(Number(req.headers["content-length"]) <= 4096);
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const result = await orbitCut(JSON.parse(Buffer.concat(chunks)));
+          res.setHeader("Content-Type", "application/json");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(JSON.stringify(result));
+          return;
+        }
         if (path === "/match") {
           check(Number(req.headers["content-length"]) <= 12000);
           const chunks = [];
@@ -689,7 +787,7 @@ http
       const name = path === "/" ? "index.html" : path.slice(1);
       const f = path.startsWith("/media/")
         ? media(path.slice(7))
-        : /^[a-z]+\.(html|mjs|css|png)$/.test(name)
+        : /^[a-z][a-z-]*\.(html|mjs|css|png)$/.test(name)
           ? "public/" + name
           : null;
       check(f, "不存在");

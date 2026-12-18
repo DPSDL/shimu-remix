@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { stat, rename, rm, writeFile } from "node:fs/promises";
 import { speech } from "./ai.mjs";
+import { presenter } from "./public/alien.mjs";
 import { summary, chunks, lengthOf } from "./public/pace.mjs";
 
 export function fitFrames(weights, total = 750) {
@@ -27,7 +28,8 @@ export function fitFrames(weights, total = 750) {
 
 async function cleaned(turn, j, h) {
   const male = turn.speaker !== "阿禾",
-    local = j.local;
+    local = j.local,
+    femaleHost = male && presenter(j.host).gender === "女声";
   const hash = createHash("sha256")
     .update(JSON.stringify(["dialog-v1", j.host, j.pace, local, turn]))
     .digest("hex")
@@ -45,7 +47,7 @@ async function cleaned(turn, j, h) {
           throw Error("本机试听需要 macOS 中文语音");
         await h.run("/usr/bin/say", [
           "-v",
-          male ? "Eddy (中文（中国大陆）)" : "Tingting",
+          femaleHost ? "Flo (中文（中国大陆）)" : male ? "Eddy (中文（中国大陆）)" : "Tingting",
           "-r",
           String({ natural: 228, sales: 282, dense: 315, rapid: 350 }[j.pace]),
           "-o",

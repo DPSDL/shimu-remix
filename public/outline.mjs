@@ -68,7 +68,7 @@ export function review(script, seconds, facts, ban, scene, host, pace) {
   return notes;
 }
 export function markdown(batch) {
-  const { cast } = presenter(batch.spec.host);
+  const { cast } = presenter(batch.spec.host ?? "cafe");
   const { name, claims, audience, seconds, ban, scene, knowledge, source } =
     batch.spec;
   const alien = scene === "alien";
@@ -99,7 +99,7 @@ export function markdown(batch) {
           claims,
           ban,
           scene,
-          batch.spec.host,
+          batch.spec.host ?? "cafe",
           s.pace || batch.spec.pace,
         );
         return [

@@ -4,7 +4,7 @@ import { cast, timing, example } from "../public/alien.mjs";
 import scripts from "../public/episode.mjs";
 import { review, markdown } from "../public/outline.mjs";
 import { batchScripts, validateBatch } from "../ai.mjs";
-const check = (s) => review(s, 30, example.claims, example.ban, "alien");
+const check = (s) => review(s, 30, example.claims, example.ban, "alien", "cafe");
 test("三版外星人样稿的角色、时长、台词与依据", () => {
   assert.equal(
     timing.reduce((a, b) => a + b),
@@ -27,7 +27,7 @@ test("科普不能用作商品演示依据", () => {
     assert.ok(flags.includes(t));
 });
 test("导出保留来源、选购时码及双人台词", () => {
-  const md = markdown({ spec: example, scripts });
+  const md = markdown({ spec: { ...example, host: "cafe" }, scripts });
   for (const t of [example.source, "26–30 秒 · 选购", "阿禾　", "咕探　"])
     assert.ok(md.includes(t));
   assert.ok(!md.includes(scripts[1].title));

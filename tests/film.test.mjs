@@ -148,3 +148,39 @@ test("本机重排字幕只更新合成文件，保持原镜头和语音", async
     await rm(file, { force: true });
   }
 });
+test("岚博士成片按女声标记配音，旧任务无host仍走默认男声路径", async () => {
+  const { presenter } = await import("../public/alien.mjs");
+  assert.equal(presenter("lan").gender, "女声");
+  assert.equal(presenter("cafe").gender, undefined);
+  const { writeFile, rm, mkdir } = await import("node:fs/promises");
+  const id = crypto.randomUUID(),
+    file = ".data/film-" + id + ".json";
+  const shots = input().shots.map((s) => ({
+    ...s,
+    voice: "cached.wav",
+    clip: "done.mp4",
+  }));
+  await mkdir(".data", { recursive: true });
+  try {
+    await writeFile(
+      file,
+      JSON.stringify({ id, product: "耳机", host: "lan", shots, output: "old.mp4", status: "已完成" }),
+    );
+    const j = await film({ id, op: "status" }, {});
+    assert.equal(j.host, "lan");
+    // 旧任务缺 host：不迁移到岚博士，保持旧咕探口径
+    const legacyId = crypto.randomUUID();
+    await writeFile(
+      ".data/film-" + legacyId + ".json",
+      JSON.stringify({ id: legacyId, product: "耳机", shots, status: "暂停" }),
+    );
+    try {
+      const legacy = await film({ id: legacyId, op: "status" }, {});
+      assert.equal(legacy.host, "cafe");
+    } finally {
+      await rm(".data/film-" + legacyId + ".json", { force: true });
+    }
+  } finally {
+    await rm(file, { force: true });
+  }
+});

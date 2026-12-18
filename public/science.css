@@ -1,97 +1,197 @@
+/* 外星人科普带货 —— 商业化简洁版式，仅覆盖本页 */
+body {
+  background: #fafaf8;
+}
+header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: #fafaf8f2;
+  backdrop-filter: blur(10px);
+}
+main {
+  width: min(1060px, 92%);
+}
 .headline {
-  margin: 38px 0 24px;
+  margin: clamp(28px, 5vh, 56px) 0 26px;
 }
 .headline small {
-  color: var(--primary);
-  letter-spacing: 0.14em;
-  font-weight: 650;
+  color: var(--muted);
+  letter-spacing: 0.18em;
+  font-weight: 600;
+  font-size: 12px;
 }
 .headline h1 {
-  font-size: clamp(28px, 4vw, 44px);
-  margin: 6px 0;
+  font-size: clamp(26px, 3.2vw, 38px);
+  letter-spacing: -0.5px;
+  margin: 8px 0 10px;
 }
-.intro {
-  display: grid;
-  grid-template-columns: 1.14fr 1fr;
-  border-radius: 22px;
-  overflow: hidden;
-  background: white;
-  border: 1px solid var(--line);
-  box-shadow: 0 12px 40px #40288509;
-}
-.cast {
-  display: flex;
-  flex-direction: column;
-  background: #242134;
-  color: white;
-}
-.cast a {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  background: #e6dfdb;
-}
-.cast img {
-  display: block;
-  width: 100%;
-}
-.cast div {
-  padding: 17px;
-  text-align: center;
-  font-size: 14px;
-}
-#makerOrbit {
-  display: grid;
-  align-content: center;
-  gap: 13px;
-  padding: clamp(20px, 3vw, 34px);
+.headline p {
+  color: var(--muted);
+  font-size: 15px;
+  max-width: 560px;
 }
 p,
 small,
 #total {
-  color: #69677a;
+  color: #6b6979;
 }
 small {
   font-size: 13px;
 }
 h2 {
-  font-size: 21px;
+  font-size: 20px;
+  letter-spacing: -0.2px;
+}
+h3 {
+  font-size: 16px;
+  margin: 22px 0 10px;
+}
+
+/* 首屏：形象 + 主操作 */
+.intro {
+  display: grid;
+  grid-template-columns: 1.08fr 1fr;
+  border-radius: 20px;
+  overflow: hidden;
+  background: white;
+  border: 1px solid var(--line);
+}
+.cast {
+  display: flex;
+  flex-direction: column;
+  background: #f2efe9;
+}
+.cast a {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e6dfdb;
+}
+.cast img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cast div {
+  padding: 13px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: #57536a;
+  border-top: 1px solid #00000010;
+}
+.demoTag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+  background: #efeaff;
+  border-radius: 999px;
+  padding: 2px 9px;
+  margin-right: 8px;
+  vertical-align: 1px;
+}
+.cast div b {
+  color: #2b2740;
+}
+#makerOrbit {
+  display: grid;
+  align-content: center;
+  gap: 14px;
+  padding: clamp(24px, 3.4vw, 40px);
+}
+.specs {
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  margin-top: -8px;
 }
 #drop {
   cursor: pointer;
-  min-height: 140px;
+  min-height: 150px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   align-items: center;
   justify-content: center;
-  border: 1px dashed #b8a7ea;
-  background: #f9f7ff;
+  border: 1.5px dashed #cfc8e6;
+  background: #fbfaff;
   border-radius: 14px;
   color: var(--primary);
-  padding: 12px;
+  padding: 14px;
+  transition: border-color 0.15s, background 0.15s;
 }
 #drop:hover {
-  background: #f0ebff;
+  border-color: var(--primary);
+  background: #f4f0ff;
+}
+#drop strong {
+  font-size: 15px;
+  font-weight: 600;
 }
 #pics img,
 .job img {
-  width: 48px;
-  height: 48px;
-  border-radius: 8px;
+  width: 46px;
+  height: 46px;
+  border-radius: 9px;
   object-fit: cover;
   margin-right: 6px;
+  border: 1px solid var(--line);
+}
+.modelRow {
+  font-size: 14px;
+  font-weight: 550;
+  color: #454158;
 }
 select {
   font: inherit;
   background: white;
   border: 1px solid var(--line);
-  padding: 7px;
-  border-radius: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
   max-width: 100%;
 }
+#model {
+  margin-left: 4px;
+  background: white;
+  border-color: var(--line);
+  color: #32244c;
+  font-weight: 500;
+}
+#create {
+  width: 100%;
+}
+.primary {
+  background: var(--primary);
+  box-shadow: none;
+  border-radius: 12px;
+}
+.primary:hover {
+  transform: none;
+  box-shadow: none;
+  background: #5a32d6;
+}
+.secondary {
+  border-radius: 10px;
+  border-color: #dcd9e8;
+}
+
+/* 任务列表 */
+@media (max-width: 620px) {
+  header nav {
+    gap: 12px;
+    padding: 0 14px;
+  }
+  header nav .brand {
+    margin-right: 0;
+  }
+  header nav .tab {
+    font-size: 13px;
+  }
+}
 #tasks {
-  margin: 32px 0;
+  margin: clamp(30px, 5vh, 52px) 0 0;
   scroll-margin-top: 85px;
 }
 .row {
@@ -100,7 +200,15 @@ select {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  margin: 16px 0;
+  margin: 14px 0;
+}
+#total {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#empty {
+  font-size: 14px;
+  margin: 8px 0;
 }
 #jobs {
   display: flex;
@@ -112,12 +220,13 @@ select {
   background: white;
   border-radius: 13px;
   border: 1px solid var(--line);
-  padding: 12px;
+  padding: 10px 12px;
   display: flex;
   align-items: center;
   min-width: 225px;
   gap: 7px;
   text-align: left;
+  transition: border-color 0.15s;
 }
 .job span {
   display: grid;
@@ -127,19 +236,31 @@ select {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: 14px;
 }
 .job.active {
-  border-color: #774ee6;
-  background: #f7f5ff;
+  border-color: var(--primary);
+  background: #f9f7ff;
 }
+
+/* 详情：成片进度、分镜、主动作优先 */
 #detail:not(:empty) {
-  padding: clamp(14px, 3vw, 28px);
+  padding: clamp(16px, 3vw, 30px);
   border-radius: 18px;
+  border: 1px solid var(--line);
   background: white;
   overflow-wrap: anywhere;
 }
+#detail .row:first-child h2 {
+  font-size: 19px;
+}
 #detail p {
-  margin: 9px 0;
+  margin: 8px 0;
+  font-size: 14px;
+}
+#detail > p:first-of-type {
+  color: #454158;
+  font-variant-numeric: tabular-nums;
 }
 #detail a:not(.frame),
 summary {
@@ -152,24 +273,130 @@ summary {
 }
 #notice:not(:empty),
 .warn {
-  padding: 12px;
-  background: #fff3e8;
+  padding: 12px 14px;
+  background: #fdf4ec;
   border-radius: 10px;
+  font-size: 13px;
+}
+#detail .film {
+  border: 1px solid #e4defa;
+  background: #fbfaff;
+  border-radius: 14px;
+  padding: clamp(14px, 2.4vw, 22px);
+  margin: 16px 0;
+}
+#detail .film h3 {
+  margin-top: 0;
+}
+#detail .film video {
+  display: block;
+  width: min(300px, 100%);
+  aspect-ratio: 9/16;
+  margin: 10px auto;
+  background: #14121d;
+  border-radius: 12px;
+}
+#detail .film .row {
+  justify-content: flex-start;
+}
+.film fieldset {
+  border: 0;
+  padding: 0;
+  margin: 10px 0;
+  display: grid;
+  gap: 8px;
+}
+.film legend {
+  font-size: 13px;
+  font-weight: 600;
+  color: #454158;
+  padding: 0 0 6px;
+}
+.film fieldset label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.film fieldset label small {
+  display: block;
+  font-size: 12px;
+}
+.film input[type="radio"] {
+  accent-color: var(--primary);
+  margin-top: 4px;
+}
+.segs {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+.seg {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.seg b {
+  font-size: 13px;
+}
+.seg .segState {
+  margin-left: auto;
+  color: #454158;
+}
+.seg.ok .segState {
+  color: #2e7d4f;
+}
+.seg.bad {
+  border-color: #eccdb9;
+  background: #fffaf5;
+}
+.seg.bad .segState {
+  color: #9d412b;
+}
+.modelLock {
+  font-size: 13px;
+  color: #454158;
 }
 details {
-  padding: 12px 0;
+  padding: 4px 0;
   border-bottom: 1px solid var(--line);
+}
+summary {
+  padding: 14px 0;
+}
+blockquote {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-left: 3px solid #ddd5f6;
+  background: #faf9fd;
+  border-radius: 0 10px 10px 0;
+  font-size: 14px;
+  color: #4c485f;
 }
 .line {
   display: grid;
   grid-template-columns: 102px 56px 1fr;
   gap: 8px;
   margin: 10px 0;
+  font-size: 14px;
 }
+.line small {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 分镜板 */
 .board {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
+  gap: 22px 18px;
 }
 .panel {
   border-top: 1px solid var(--line);
@@ -179,45 +406,115 @@ details {
 .panel b {
   display: block;
   margin: 5px 0;
+  font-variant-numeric: tabular-nums;
 }
 .frame img {
   width: 100%;
   aspect-ratio: 9/16;
   border-radius: 12px;
   display: block;
+  border: 1px solid var(--line);
 }
 .panel strong {
-  color: #6041b5;
+  color: #5b3fc0;
+  font-size: 13px;
 }
 #detail .panel p {
   font-size: 13px;
+  color: var(--muted);
 }
+
+/* 审片 */
+.audit {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: clamp(12px, 2vw, 18px);
+  margin: 16px 0;
+}
+.audit h3 {
+  margin-top: 0;
+}
+.audit-shot {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.audit-shot.flagged {
+  background: #fffaf5;
+}
+.audit-thumbs {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.audit-thumbs .frame img {
+  width: 96px;
+}
+.audit .row {
+  margin: 8px 0;
+  justify-content: flex-start;
+}
+.audit-note {
+  color: #5b3fc0;
+  display: block;
+}
+
 @media (max-width: 780px) {
+  #jobs {
+    display: grid;
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+  .job {
+    min-width: 0;
+  }
+  .job span {
+    max-width: none;
+    flex: 1;
+  }
   .intro {
     display: flex;
     flex-direction: column;
   }
   .cast a {
-    max-height: 240px;
+    max-height: 220px;
     justify-content: center;
   }
   .cast img {
-    max-height: 240px;
+    max-height: 220px;
     object-fit: contain;
+  }
+  .cast div {
+    font-size: 12px;
+    padding: 11px;
+  }
+  .headline {
+    margin: 20px 0 18px;
+  }
+  .headline p {
+    font-size: 14px;
+  }
+  #makerOrbit {
+    padding: 20px 18px 24px;
+    gap: 12px;
+  }
+  #drop {
+    min-height: 128px;
   }
   .board {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-  .headline {
-    margin: 18px 0;
+    gap: 16px 12px;
   }
   .line {
     display: flex;
     flex-wrap: wrap;
   }
-  .cast div {
-    font-size: 12px;
-    padding: 11px;
+  #detail .film .row .primary,
+  #detail .film .row .secondary {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .audit-thumbs .frame img {
+    width: 84px;
   }
 }

@@ -27,20 +27,25 @@
 
     <main>
       <div class="headline">
-        <small>拾幕原创栏目　 /　第一季</small>
+        <small>拾幕原创栏目</small>
         <h1>外星人科普带货</h1>
-        <p>从一个生活误会讲起，让商品在第 24 秒登场。</p>
+        <p>从一个生活误会讲起，一张商品图生成一集竖屏科普短剧。</p>
       </div>
       <section class="intro">
         <div class="cast">
-          <a href="/orbit.png" target="_blank" rel="noopener"
-            ><img src="/orbit.png" alt="阿禾和岚博士的表情与三视图"
+          <a href="/orbitduo.png" target="_blank" rel="noopener"
+            ><img
+              src="/orbitduo.png"
+              alt="示例成片画面：阿禾与岚博士双人同框"
           /></a>
-          <div><b>阿禾</b>　替观众追问　 <b>岚博士</b>　用演示解惑</div>
+          <div>
+            <span class="demoTag">示例</span><b>阿禾</b>　替观众追问　
+            <b>岚博士</b>　用演示解惑
+          </div>
         </div>
         <form id="makerOrbit">
           <h2>一张商品图，一集短剧</h2>
-          <p>51 秒 · 17 句对白 · 22 张竖屏分镜</p>
+          <p class="specs">上传商品图，自动安排对白、动作和分镜</p>
           <label id="drop"
             ><input
               type="file"
@@ -51,11 +56,17 @@
             ><strong id="caption">＋ 上传或拖入商品图</strong
             ><small>每张图一件商品，最多 36 件</small></label
           >
-          <label
+          <label class="modelRow">成片时长　<select id="duration" aria-label="成片时长">
+            <option value="auto">自动选时长 · 30 / 60 秒</option>
+            <option value="15">15 秒 · 快速种草</option><option value="30">30 秒 · 单段讲解</option>
+            <option value="60">60 秒 · 双段剧情</option>
+            <option value="51">51 秒 · 经典 22 镜</option>
+          </select></label>
+          <label class="modelRow"
             >剧本模型　<select id="model" aria-label="剧本模型"></select
           ></label>
           <button class="primary" id="create" disabled>生成剧本与分镜</button
-          ><small>自动检索并复核资料，使用文字与图片模型，不生成视频。</small>
+          ><small>先出剧本和分镜，确认后再生成视频。</small>
         </form>
       </section>
       <p role="alert" id="notice"></p>

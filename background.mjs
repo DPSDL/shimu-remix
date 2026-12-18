@@ -215,19 +215,30 @@ export async function produce(j, stage, h) {
     return h.assemble(rows);
   });
   if (!result) return;
+  const filledShots = p.shots.filter((s) => s.filled);
+  const voice = muse && p.shots.some((s) => !s.filled && s.clip?.originalAudio);
   const name =
     p.name.slice(0, 135) +
-    (p.shots.some((s) => s.filled)
+    (filledShots.length
       ? "-补齐预览"
       : muse
         ? "-Muse视频"
         : "-复刻样片") +
+    (muse && !voice ? "-无声" : "") +
     ".mp4";
   return {
-    ...(await h.works.publish(result, {
-      "x-work-name": encodeURIComponent(name),
-      "x-work-ref": source.id,
-    })),
+    ...(await h.works.publish(
+      {
+        ...result,
+        sound: muse ? "natural" : p.rhythm ? "beat" : "silent",
+        voice,
+        silent: !voice && !p.rhythm,
+      },
+      {
+        "x-work-name": encodeURIComponent(name),
+        "x-work-ref": source.id,
+      },
+    )),
     name,
   };
 }

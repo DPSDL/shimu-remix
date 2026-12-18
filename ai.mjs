@@ -680,7 +680,10 @@ export async function speech(line, male, host, pace) {
         (pace ? modes[pace][0] + "，连贯说完，少停顿。" : "") +
         "只说给定台词。标准中国大陆普通话，正常略快，清晰利落，朋友聊天，不拖尾，不用播音腔。" +
         (male
-          ? "男声，" + presenter(host).style + "。"
+          ? (presenter(host).gender || "男声") +
+            "，" +
+            presenter(host).style +
+            "。"
           : "年轻女店主，生活化，轻快有表情。"),
     }),
   });

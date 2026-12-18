@@ -172,13 +172,30 @@ export function watchReport(post, page) {
       if (j.notes) storyboard(panel.querySelector(".sheet"), j.notes);
       else panel.querySelector(".sheet").textContent = "旧任务没有保留剧本。";
       const result = panel.querySelector(".export");
-      if (j.output && !result.children.length)
+      if (j.output && !result.children.length) {
         result.innerHTML =
           '<h3>04　合成结果</h3><video controls playsinline preload="metadata" src="' +
           url(j.output.id) +
           '"></video><a href="' +
           url(j.output.id) +
-          '" download>下载 MP4</a>';
+          '" download>下载 MP4</a><button type="button" class="link">有声重播</button>' +
+          (j.output.silent
+            ? '<p role="note">此成片无人声台词' +
+              (j.output.sound === "beat" ? "，仅合成配乐。" : "。") +
+              "</p>"
+            : "");
+        const v = result.querySelector("video");
+        result.querySelector("button").onclick = async () => {
+          v.muted = false;
+          v.currentTime = 0;
+          try {
+            await v.play();
+          } catch {
+            result.querySelector("button").textContent =
+              "请再点一次播放器，声音已开启";
+          }
+        };
+      }
       if (["queued", "running"].includes(j.state))
         timer = setTimeout(() => refresh(id), 3500);
     } catch {

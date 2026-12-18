@@ -223,8 +223,8 @@ function draw() {
   ].join("/");
   if (box.dataset.key === key) return;
   box.dataset.key = key;
-  box.innerHTML = `<h2>${index + 1}. ${esc(title(t))}</h2>${t.output ? `<video controls muted playsinline src="/media/${t.output}"></video>` : `<img class="mainPic" alt="目标商品" src="/media/${batch.products[t.product].id}">`}
- ${t.opening ? `<p class="copy">开场文案　${esc(t.opening)}</p>` : ""}<p>${esc(t.error || t.stage || labels[state(t)])} · ${frames.length} / ${refs[t.ref].frames.length} 张换品图</p>
+  box.innerHTML = `<h2>${index + 1}. ${esc(title(t))}</h2>${t.output ? `<video controls muted playsinline src="/media/${t.output}"></video><p class="copy" role="note">静音静帧换品预览：无人声、无配乐，仅核对画面与节奏。</p>` : `<img class="mainPic" alt="目标商品" src="/media/${batch.products[t.product].id}">`}
+ ${t.opening ? `<p class="copy">开场文案　${esc(t.opening)}</p>` : ""}${t.notice ? `<p class="copy" role="alert">${esc(t.notice)}</p>` : ""}<p>${esc(t.error || t.stage || labels[state(t)])} · ${frames.length} / ${refs[t.ref].frames.length} 张换品图</p>
  <div class="buttons">${!working && t.output ? button("pass", "通过", true) + button("reject", "淘汰") + button("unseen", "撤销审核") + (t.v ? button("caption", "改开场文案") : "") : ""}${!working && t.state === "failed" ? button("retry", "重试此条") : ""}
  <a href="/media/${refs[t.ref].id}" target="_blank" rel="noopener">参考原片</a>${t.output ? `<a href="/media/${t.output}" download="${esc(title(t))}.mp4">下载预览</a>` : ""}</div>
  <div id="frames">${frames.map((id) => `<a href="/media/${id}" target="_blank" rel="noopener"><img alt="换品图" src="/media/${id}"></a>`).join("")}</div>`;

@@ -148,7 +148,7 @@ async function voice(s, i, tone, h, host) {
 }
 const status = (j) => ({
   id: j.id,
-  host: presenter(j.host).key,
+  host: presenter(j.host ?? "cafe").key,
   pace: j.pace,
   local: j.local,
   status: j.status,
@@ -370,7 +370,7 @@ export async function film(input, h) {
       product: input.product,
       pace: input.pace,
       local: op === "audition",
-      host: presenter(input.host).key,
+      host: presenter(input.host ?? "cafe").key,
       bells: input.bells === true,
       confirmPlain: input.confirmPlain === true,
       shots: input.shots.map(

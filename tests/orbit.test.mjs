@@ -174,3 +174,166 @@ test("在途请求暂停后不再提交下一张，用户确认后才续作", as
   assert.equal((await a.finish()).phase, "done");
   assert.deepEqual(sent, [0, 1, 2, 3, 4, 5]);
 });
+test("新建51秒任务用写实银发岚博士参考图，旧任务续跑仍用旧版不改历史", async (t) => {
+  const { castRef } = await import("../orbit.mjs");
+  const a = await setup(t);
+  await a.work(a.data);
+  const j = await a.finish();
+  assert.equal(j.castVersion, 2);
+  const fresh = castRef(j);
+  assert.equal(fresh.image, "public/orbit-lan.png");
+  assert.match(fresh.identity, /银白短发向后梳/);
+  assert.match(fresh.identity, /尖长耳/);
+  assert.ok(!fresh.identity.includes("无发"));
+  // 旧任务无 castVersion：参考图与身份描述保持旧版
+  const legacy = castRef({ id: j.id });
+  assert.equal(legacy.image, "public/orbit.png");
+  assert.match(legacy.identity, /无发/);
+  // 旧任务续跑不被升级
+  const dir = await mkdtemp(join(tmpdir(), "orbit-legacy-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const photo = randomUUID() + ".jpg";
+  await writeFile(join(dir, photo), "test");
+  const oldId = randomUUID();
+  const oldJob = {
+    id: oldId,
+    model: "test",
+    photo,
+    created: Date.now() - 86400000,
+    phase: "paused",
+    sheets: [],
+    panels: [],
+  };
+  const before = JSON.stringify(oldJob);
+  await writeFile(join(dir, oldId + ".json"), before);
+  const work = orbitQueue(
+    dir,
+    { media: (id) => join(dir, id) },
+    {
+      models: () => ["test"],
+      research: async () => info,
+      write: async (job) => {
+        assert.equal(castRef(job).image, "public/orbit.png");
+        return example();
+      },
+      review: async (job) => {
+        assert.match(castRef(job).identity, /无发/);
+        return [];
+      },
+      sheet: async (job, h, k) => {
+        assert.equal(castRef(job).image, "public/orbit.png");
+        return "sheet" + k;
+      },
+      split: async (id, k) => Array(k === 5 ? 2 : 4).fill(id),
+    },
+  );
+  await work({ op: "resume", id: oldId });
+  for (let k = 0; k < 500; k++) {
+    const s = await work({ op: "status", id: oldId });
+    if (s.phase === "done") break;
+    await wait(8);
+  }
+  const after = JSON.parse(await readFile(join(dir, oldId + ".json"), "utf8"));
+  assert.equal(after.phase, "done");
+  assert.equal(after.castVersion, undefined);
+  assert.equal(after.created, oldJob.created);
+});
+test("新版牙膏任务：分镜页带商品图与干净末帧，clean即首帧，无商品窗字卡", async (t) => {
+  const { heldFoam } = await import("../orbit.mjs");
+  const { focus, direct } = await import("../staging.mjs");
+  const foamInfo = focus({
+    name: "薄荷牙膏",
+    claims: "白管",
+    topics: [{ fact: "纸巾吸水" }],
+  });
+  assert.equal(heldFoam({ castVersion: 2, info: foamInfo }), true);
+  assert.equal(heldFoam({ info: foamInfo }), false);
+  assert.equal(heldFoam({ castVersion: 2, info }), false);
+  const dir = await mkdtemp(join(tmpdir(), "orbit-held-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const photo = randomUUID() + ".jpg";
+  await writeFile(join(dir, photo), "img");
+  const sheetRefs = [];
+  const splitNative = [];
+  const play = {
+    layout: "held",
+    setting: "浴室",
+    panels: direct(beats, true, true),
+    dialogue: [],
+  };
+  const work = orbitQueue(
+    dir,
+    { media: (id) => join(dir, id) },
+    {
+      models: () => ["test"],
+      research: async () => foamInfo,
+      write: async () => play,
+      review: async () => [],
+      sheet: async (j, h, k) => {
+        assert.equal(j.play.layout, "held");
+        // 页间干净末帧：k>1 时 clean 已含前页全部帧
+        if (k > 1) assert.equal(j.clean.length, k * 4);
+        sheetRefs.push(k);
+        return "sheet" + k;
+      },
+      split: async (id, k, h, native) => {
+        splitNative.push(native);
+        return Array(k === 5 ? 2 : 4)
+          .fill(0)
+          .map(() => randomUUID() + ".jpg");
+      },
+    },
+  );
+  const id = randomUUID();
+  await work({ op: "create", id, model: "test", photo });
+  let j;
+  for (let k = 0; k < 250; k++) {
+    j = await work({ op: "status", id });
+    if (["done", "paused"].includes(j.phase)) break;
+    await wait(8);
+  }
+  await wait(12);
+  j = JSON.parse(await readFile(join(dir, id + ".json"), "utf8"));
+  assert.equal(j.phase, "done", j.error);
+  assert.deepEqual(sheetRefs, [0, 1, 2, 3, 4, 5]);
+  assert.ok(splitNative.every((n) => n === true), "held 用原比例干净切帧");
+  assert.equal(j.panels.length, 22);
+  assert.deepEqual(j.clean, j.panels, "clean 与最终分镜一致，可直接作视频首帧");
+  assert.ok(j.play.panels.every((p) => p.props), "逐镜物品状态已持久化");
+});
+test("held 每页参考图含商品原图与前页干净末帧；旧inset页不带商品图", async () => {
+  const { sheetRefs } = await import("../orbit.mjs");
+  const { direct } = await import("../staging.mjs");
+  const h = { media: (x) => "M:" + x };
+  const panels = direct(beats, true, true);
+  const clean = Array.from({ length: 12 }, (_, i) => "c" + i + ".jpg");
+  const held = {
+    castVersion: 2,
+    photo: "sku.jpg",
+    clean,
+    panels: clean.slice(),
+    play: { layout: "held", panels },
+  };
+  for (const k of [0, 1, 2, 3]) {
+    // clean 只含已完成页，模拟真实进度
+    const j = { ...held, clean: clean.slice(0, k * 4), panels: clean.slice(0, k * 4) };
+    const files = sheetRefs(j, k, h);
+    assert.equal(files[0], "public/orbit-lan.png");
+    assert.equal(files[1], "M:sku.jpg", "held 每页都传同一商品图");
+    if (k > 1)
+      assert.equal(files.at(-1), "M:" + clean[k * 4 - 1], "末参考=前页干净末帧");
+  }
+  // 旧 inset：无商品图，右下留给后期
+  const inset = {
+    castVersion: 2,
+    photo: "sku.jpg",
+    clean,
+    panels: clean.slice(),
+    play: { layout: "inset", panels: direct(beats, true) },
+  };
+  for (const k of [0, 2])
+    assert.ok(!sheetRefs(inset, k, h).includes("M:sku.jpg"));
+  // 旧任务（无 castVersion）用旧参考图
+  const legacy = { ...held, castVersion: undefined };
+  assert.equal(sheetRefs(legacy, 0, h)[0], "public/orbit.png");
+});

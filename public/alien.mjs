@@ -52,27 +52,48 @@ const presenters = {
     look: "薄荷绿尖耳、红圆眼镜、黄夹克",
     style: "幽默认真的外星科学家，略带惊奇",
   },
+  lan: {
+    name: "岚博士",
+    look: "写实风格银灰色皮肤、银白短发向后梳、尖长耳、深藏蓝立领制服带铜金滚边",
+    style: "沉稳克制的冷幽默女博士，语气笃定，先纠正误区再讲原理",
+    gender: "女声",
+    image: "/orbitlan.png",
+  },
 };
+export const defaultHost = "lan";
+export const hostKeys = ["lan", "yabao", "waiwai"];
+export function hostKey(id) {
+  return hostKeys.includes(id) ? id : defaultHost;
+}
+// 显式 cafe、旧草稿或未知旧值保留旧讲解员；只有全新入口缺省（undefined/null）才用岚博士。
 export function presenter(id) {
-  const key = id === "yabao" || id === "waiwai" ? id : "cafe";
+  const key = hostKeys.includes(id)
+    ? id
+    : id === undefined || id === null
+      ? defaultHost
+      : "cafe";
   const p = presenters[key];
   return {
     ...p,
     key,
-    image: "/" + key + ".png",
+    image: p.image || "/" + key + ".png",
     cast: cast.map((name, i) => (i % 2 ? p.name : name)),
     identity:
       "唯一外星讲解员" +
       p.name +
       "（" +
       p.look +
-      "），听众阿禾为真人风格成年女店主，短发、白衬衫、深青围裙。保持角色外观，不增加其他讲解员。",
+      "），听众阿禾为真人风格" +
+      (key === "lan"
+        ? "成年东亚女性，黑色长直发中分、黑色圆领卫衣、深灰长裤、白鞋"
+        : "成年女店主，短发、白衬衫、深青围裙") +
+      "。保持角色外观，不增加其他讲解员。",
   };
 }
 export function hostBrief(id) {
   const p = presenter(id);
   if (p.key === "cafe") return brief;
-  return brief
+  const guide = brief
     .replace(
       "阿禾是咖啡店主，咕探是穿黄夹克的外星科学家。两人像老朋友斗嘴。",
       p.identity +
@@ -82,6 +103,7 @@ export function hostBrief(id) {
         "。阿禾先提问、听讲、追问，再亲自体验。第三镜两人同框，阿禾回应，第四镜外星人演示原理。",
     )
     .replaceAll("咕探", p.name);
+  return guide;
 }
 export function hostSample(template, id) {
   const p = presenter(id);
@@ -105,7 +127,9 @@ export function hostSample(template, id) {
       ["阿禾听见吧台传来的尖锐取餐铃，低头皱眉。", "都调小了，怎么还这么尖？"],
       [
         p.name + "抬手打趣，示意阿禾听下一声。",
-        id === "waiwai" ? "谁在倒飞碟？换一声！" : "像飞碟倒车！换一声。",
+        id === "waiwai" || id === "lan"
+          ? "谁在倒飞碟？换一声！"
+          : "像飞碟倒车！换一声。",
       ],
       [
         "阿禾托腮听完低音，转向" + p.name + "追问。",
@@ -142,6 +166,12 @@ export function hostSample(template, id) {
       scenes[5][1] = "用这副听，别让全店陪考。";
       scenes[6][1] = "行，第一声给你倒飞碟！";
       scenes[7][1] = "怕挤耳朵？先对照商品页内圈尺寸。";
+    } else if (id === "lan") {
+      scenes[1][0] = "岚博士平静挑眉，银白短发纹丝不乱，抬手示意阿禾再听。";
+      scenes[3][1] = "音量管响不响。振动频率越高，音调越高。";
+      scenes[5][1] = "戴上这副，慢慢挑，别急。";
+      scenes[6][0] = "阿禾低头看向吧台，抬眼调侃岚博士。";
+      scenes[7][1] = "挑耳机，先对照商品页耳罩内圈尺寸。";
     } else {
       scenes[1][0] = "芽宝歪头，叶尖轻颤，抬手示意阿禾再听。";
       scenes[5][1] = "戴上这副，咱们挨个听。";

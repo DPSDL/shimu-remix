@@ -3,12 +3,24 @@ export async function request(data, path = "/orbit") {
   const r = await fetch(path, {
     method: "POST",
     headers: { "x-shimu": "1" },
-    body: path === "/orbit" ? JSON.stringify(data) : data,
+    body:
+      typeof data === "string" || data instanceof Blob
+        ? data
+        : JSON.stringify(data),
   });
-  if (!r.ok) throw Error(await r.text());
+  if (!r.ok) {
+    const body = await r.text();
+    throw Error(
+      r.status === 403
+        ? "当前网络没有工作台访问权限，请核对网络授权。"
+        : body.trim().startsWith("<")
+          ? "服务暂时不可用（" + r.status + "）"
+          : body,
+    );
+  }
   return r.json();
 }
-export async function startOrbit(files, model, notice) {
+export async function startOrbit(files, model, notice, length = "auto") {
   if (!model) throw Error("请选剧本模型");
   if (
     !files.length ||
@@ -25,10 +37,16 @@ export async function startOrbit(files, model, notice) {
     !confirm(
       "为 " +
         files.length +
-        " 件商品分别查资料、写剧本、画分镜。每件最多 6 次图片生成及 10 次文本或检索请求，可能计费。只做分镜，不调用 Muse。确认拥有图片使用权限并开始？",
+        " 件商品分别查资料、写剧本、画分镜。每件最多生成 6 页分镜，" +
+        (length === "51"
+          ? "经典固定模板"
+          : "含独立编剧审核，未过时最多自动修正 3 次") +
+        "。文字、检索和图片可能计费。只做分镜，不调用 Muse。确认拥有图片使用权限并开始？",
     )
   )
     return;
+  const duration =
+    length === "51" ? undefined : length === "auto" ? "auto" : Number(length);
   const list = [...files],
     errors = [];
   let done = 0,
@@ -47,12 +65,13 @@ export async function startOrbit(files, model, notice) {
           JSON.stringify({
             name: file.name,
             created: Date.now(),
+            duration,
             photo,
             model,
           }),
         );
         first ??= id;
-        await request({ op: "create", photo, model, id });
+        await request({ op: "create", photo, model, id, duration });
       } catch (e) {
         errors.push(file.name + " · " + e.message);
       }

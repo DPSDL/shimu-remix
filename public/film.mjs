@@ -219,7 +219,7 @@ export async function prepare(s, spec, showDialog, dialog) {
     `<p>${safe(s.title)} · 30 秒</p>
  ${info ? `<div class="paceStats">${info.label} · ${info.count} 字 · ${info.turns} 句 · ${info.rate} 字/秒 · ${info.note}</div><button id="listen" class="compact">本机试听 · 静态分镜 · 不调用云服务</button>` : ""}
  <div class="references" aria-label="八镜首帧预览"></div>
- <p>${fixed ? "本片使用上方八张分镜首帧。" : "默认前五镜使用栏目人物，后三镜使用商品图。逐镜替换后，请核对上方首帧。"} 阿禾女声，${host.name}男声。AI 可能改变外观，需验片。</p>
+ <p>${fixed ? "本片使用上方八张分镜首帧。" : "默认前五镜使用栏目人物，后三镜使用商品图。逐镜替换后，请核对上方首帧。"} 阿禾女声，${host.name}${host.gender || "男声"}。AI 可能改变外观，需验片。</p>
  <details><summary>逐镜预览台词与替换参考图</summary>${s.shots.map((x, i) => `<label>0${i + 1} · ${info ? "" : cast[i]}　${safe(x.line)}<input type="file" accept="image/jpeg,image/png,image/webp" data-ref="${i}"></label>`).join("")}</details>
  <p>将发送对白至 OpenAI，发送参考图与动作至 Muse。最多 ${info?.turns ?? 8} 次语音和 8 次视频生成，按量计费。${muse.plain ? "当前为公网 HTTP，密钥及素材存在被截获风险。" : ""}</p><button class="primary" id="produce">确认付费生成 30 秒视频</button>`,
   );
