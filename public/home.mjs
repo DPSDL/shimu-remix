@@ -1,3 +1,5 @@
+import { mountLibrary } from "./muse-library.mjs";
+const chosenPrompt = mountLibrary(document.querySelector(".muse-entry"));
 import { watchReport } from "./details.mjs";
 import { monitor } from "./tasks.mjs";
 import { matchUI } from "./match.mjs";
@@ -338,6 +340,7 @@ function confirmTransport() {
     throw Error("已取消，未发送 Muse 请求");
 }
 async function make() {
+  const reference = chosenPrompt();
   const model = modelChoice.value;
   if (!model) throw Error("暂无可用制片模型");
   const steps = ["素材上传中，提交后即可关页", "提交后台任务"];
@@ -350,6 +353,7 @@ async function make() {
   const photos = pics.map((f) => f.id);
   const submitted = await submit(
     {
+      ...reference,
       director: true,
       video: source.id,
       photos,

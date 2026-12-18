@@ -209,6 +209,7 @@ function assets(j, n) {
     })
     .join("")}</div>
  ${j.intent ? `<h4>替换方案</h4><p>${esc(j.intent.target)}</p>` : ""}
+ ${j.museReference ? `<h4>Muse 镜头参考 · ${esc(j.museReference.title)}</h4><p>${esc(j.museReference.cue)}</p>` : ""}
  <dl><dt>制片模型</dt><dd>${esc(j.model)}</dd><dt>画面比例</dt><dd>${j.ratio < 0.9 ? "竖屏" : j.ratio > 1.1 ? "横屏" : "方形"}</dd><dt>声音</dt><dd>${j.cast === "auto" && !j.intent ? "自动匹配" : sound}</dd>
  ${req.length ? `<dt>申请时长</dt><dd>${req.join(" + ")} = 共 ${reqTotal} 秒${reqMax > 5 ? `<small>最长 ${reqMax} 秒段为整段请求，失败会影响该段覆盖的全部镜头。</small>` : ""}<small>申请时长为提交参数，不等于实际计费。</small></dd>` : ""}</dl>
  ${n.summary ? `<details data-keep="script"><summary>完整剧本 ${icon("chevron-down")}</summary><p>${esc(n.summary)}</p>${n.shots.map((s, i) => (s.line ? `<button data-focus-shot="${i}">${pad(i + 1)}　${esc(s.line)}</button>` : "")).join("")}</details>` : ""}

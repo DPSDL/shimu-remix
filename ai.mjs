@@ -179,6 +179,7 @@ export async function adapt(data, extract, keyframes, sourceOnly = false) {
     type: "input_text",
     text: JSON.stringify({
       商品资料: brief,
+      ...(data.cameraGuide ? { 摄影建议: data.cameraGuide } : {}),
       每段秒数: segments,
       总段数: segments.length,
       检测到切镜:data.cuts,

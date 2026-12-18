@@ -122,3 +122,12 @@ test("自动换物时新建请求保留商品位置与防残留约束", async ()
   await animate(j, h, send, persist);
   assert.match(calls[0].brief, /原物不得残留.*静置时不要强加抓握动作/);
 });
+
+test("摄影建议仅追加到新建请求，样例标题不进入视频指令", async () => {
+  const j = job("muse-video-2.0", 1);
+  j.museReference = {title: "示例场景", cue: "近景突出细节。"};
+  const {calls, send} = fakeSend(null);
+  await animate(j, h, send, persist);
+  assert.match(calls[0].brief, /近景突出细节/);
+  assert.doesNotMatch(calls[0].brief, /示例场景/);
+});

@@ -1,3 +1,4 @@
+import { cameraNote, guidance } from "./public/muse-cues.mjs";
 import { repairShots } from "./repair.mjs";
 import { checkContinuity } from "./ai.mjs";
 import { limit } from "./queue.mjs";
@@ -82,6 +83,13 @@ async function save(j) {
 const writes = new Map();
 export async function inspect(input, h, persist = true) {
   const { video, photos, brief = "", model } = input;
+  let museReference;
+  if (input.musePrompt !== undefined) {
+    const { catalog } = await import("./public/muse-catalog.mjs");
+    const row = catalog.find(([key]) => key === input.musePrompt);
+    museReference = row && cameraNote(row);
+    ensure(museReference, "请选择有效的 Muse 视频提示词");
+  }
   ensure(
     typeof video === "string" && /\.(mp4|webm|mov)$/.test(video),
     "缺少参考片",
@@ -163,6 +171,7 @@ export async function inspect(input, h, persist = true) {
     shots,
     duration,
     state: "quote",
+    ...(museReference ? { museReference } : {}),
     videoModel: "muse-video-2.0",
     continuity: persist,
     cast,
@@ -343,6 +352,7 @@ export async function prepare(
           video: j.video,
           photos: j.photos,
           brief: j.brief,
+          cameraGuide: guidance(j.museReference),
           segments: j.shots.map((s) => s.frames / 30),
           originalSound: true,
           cast: j.cast,
@@ -443,6 +453,8 @@ export async function animate(
               const note = "已替换的原物不得残留，保持商品与手持关系，静置时不要强加抓握动作，禁止出现旧字幕。";
               if (task.brief.length + note.length <= 2000) task.brief += note;
             }
+            if (!s.remote && j.museReference)
+              task.brief += "\n" + guidance(j.museReference);
             if (!s.remote && j.repairs?.length) {
               const cues = group.items.flatMap((item, k) =>
                 j.repairs.some(

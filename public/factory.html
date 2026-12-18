@@ -6,6 +6,7 @@
     <title>拾幕 · 批量复刻</title>
     <link rel="stylesheet" href="home.css" />
     <link rel="stylesheet" href="simple.css" />
+    <link rel="stylesheet" href="/muse-library.css" />
   </head>
   <body>
     <header>
@@ -51,6 +52,11 @@
             ><strong>上传商品图或人物照</strong
             ><small>每张图独立复刻</small></label
           >
+        </div>
+        <div class="muse-entry">
+          <button type="button">浏览 Muse 提示词库</button>
+          <span>可选 · 默认跟随原片</span>
+          <button type="button" data-muse-clear hidden>取消套用</button>
         </div>
         <div class="bar submit">
           <label>制片模型 <select id="model"></select></label>

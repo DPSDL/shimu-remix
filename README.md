@@ -311,3 +311,11 @@ npm test
 
 
 </details>
+
+### Muse 提示词库
+
+在爆款复刻或批量复刻的上传区下方打开「浏览 Muse 提示词库」。可按分类、标签和原文搜索。视频点击「套用镜头建议」后，页面显示实际发送的摄影建议，同一批所有组合共用，取消后回到跟随原片。仍需参考视频和商品图或人物照。图片条目只提供原文参考。查看、复制和选择不会创建生成任务。
+
+中文文本取自 [Awesome Muse Prompts](https://github.com/museaigen/awesome-muse-prompts/tree/6da824a1cb95ab38b4e851fdbf9f898fe44c4115) 的 data/prompts.json。静态快照与 MIT 声明在 public/muse-catalog.mjs，未打包第三方原视频、封面或照片。「看原作」会离开本站。样例中的品牌、人物或素材用于商业制作前请自行核对授权。
+
+/match 的 inspect 和 inspectBatch 接受可选的 musePrompt 字段（视频 slug）。后端按分类和摄影关键词选用本地编写的提示，保存在任务的 museReference 中。示例原文不作为商品资料，也不会直接进入模型请求。更新目录时需复核新增分类、提示词和许可，重新运行目录及复刻回归测试。

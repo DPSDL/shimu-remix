@@ -1,3 +1,5 @@
+import { mountLibrary } from "./muse-library.mjs";
+const chosenPrompt = mountLibrary(document.querySelector(".muse-entry"));
 const $ = (id) => document.getElementById(id);
 
 const files = { refs: [], products: [] };
@@ -170,6 +172,7 @@ async function submitJobs(jobs, op, autoRun = false) {
 }
 $("simple").onsubmit = async (e) => {
   e.preventDefault();
+  const reference = chosenPrompt();
   const n = files.refs.length * files.products.length,
     model = $("model").value;
   $("error").textContent = "";
@@ -187,6 +190,7 @@ $("simple").onsubmit = async (e) => {
       const ref = await upload(f, true);
       const group = await api({
         op: "inspectBatch",
+        ...reference,
         video: ref.id,
         photos: products,
         director: true,
