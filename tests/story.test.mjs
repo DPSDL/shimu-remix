@@ -314,3 +314,44 @@ test("智能导演从第二张提取主角，首帧检查后后台提交，多�
   assert.equal(calls[0].model, "muse-video-2.0");
   assert.match(calls[0].prompt, /自主/);
 });
+test("用户audit对纯unverified静态任务真实复审一次：看清即放行，初检路径零额外请求", async (t) => {
+  const { match } = await import("../match.mjs");
+  const { h } = await env(t);
+  const id = randomUUID();
+  const unclear = [{ index: 1, reason: "画面模糊需人工确认", kind: "unverified" }];
+  const job = {
+    id, state: "review", continuity: true, model: "gpt-test", cast: "auto",
+    photos: [], ratio: 0.6, duration: 2, sound: "natural",
+    plan: { shots: [{ action: "手持矿泉水", line: "" }] },
+    shots: [{ anchor: "a1", strip: "s1", frames: 60, keys: [1, 30, 58],
+      flow: { scene: 1, link: "scene", cast: "老板", setting: "办公室", start: "手持", end: "放下" } }],
+    review: { warnings: structuredClone(unclear), dynamic: false, accepted: false },
+    preflight: { warnings: structuredClone(unclear), dynamic: false, accepted: false },
+  };
+  await writeFile(".data/match-" + id + ".json", JSON.stringify(job));
+  const bodies = [];
+  global.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    bodies.push(body);
+    assert.equal(body.text.format.name, "continuity_check");
+    return Response.json({
+      status: "completed",
+      output: [{ content: [{ type: "output_text", text: JSON.stringify({ warnings: [] }) }] }],
+    });
+  };
+  await match({ op: "audit", id }, h);
+  let j;
+  for (let n = 0; n < 100; n++) {
+    await new Promise((r) => setTimeout(r, 15));
+    j = await match({ op: "status", id }, h);
+    if (!["planning", "checking"].includes(j.state)) break;
+  }
+  assert.equal(j.state, "ready", j.error);
+  assert.equal(bodies.length, 1);
+  // 聚焦文本携带原疑点，明确告知 unverified 只是看不清
+  assert.match(bodies[0].input[0].content.at(-1).text, /unverified的疑点只是看不清/);
+  assert.deepEqual(j.review.warnings, []);
+  assert.deepEqual(j.preflight.warnings, []);
+  assert.equal(j.shots[0].anchor, "a1");
+  assert.equal(j.repairs?.length ?? 0, 0);
+});

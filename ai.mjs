@@ -276,12 +276,34 @@ export async function adapt(data, extract, keyframes, sourceOnly = false) {
         },
         max_output_tokens: 600 + bad.length * 400,
       });
-      const fixes = new Map((fix.plan.shots || []).map((s) => [s.index, s]));
+      const list = fix.plan.shots || [];
+      const fixes = new Map(list.map((s) => [s.index, s]));
       if (
+        list.length !== fixes.size ||
         fixes.size !== bad.length ||
         bad.some((f) => !fixes.has(f.index))
       )
         throw Error("定向纠错未覆盖全部问题镜（镜" + bad.map((f) => f.index).join(",") + "），已停止生成");
+      // Every fix must be complete and keep the declared target: dropping or
+      // renaming swap.to to dodge the gate is rejected, not silently accepted.
+      for (const f of bad) {
+        const s = plan.shots[f.index - 1], r = fixes.get(f.index);
+        if (
+          ["action", "startPose", "endPose"].some(
+            (k) => typeof r[k] !== "string" || !r[k].trim(),
+          ) ||
+          !r.swap ||
+          typeof r.swap.from !== "string" ||
+          typeof r.swap.to !== "string" ||
+          !r.swap.to.trim() ||
+          typeof r.swap.crossCategory !== "boolean" ||
+          (s.swap?.to && r.swap.to !== s.swap.to) ||
+          !r.compat ||
+          !["yes", "no", "unknown"].includes(r.compat.status) ||
+          typeof r.compat.basis !== "string"
+        )
+          throw Error("定向纠错结果不完整或擅自更换目标物（镜" + f.index + "），已停止生成");
+      }
       for (const f of bad) {
         const s = plan.shots[f.index - 1], r = fixes.get(f.index);
         for (const k of ["action", "startPose", "endPose", "swap", "compat"]) s[k] = r[k];

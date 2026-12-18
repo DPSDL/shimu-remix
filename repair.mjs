@@ -178,7 +178,7 @@ export async function repairShots(
   j,
   h,
   save,
-  { edit = redraw, check = checkContinuity } = {},
+  { edit = redraw, check = checkContinuity, userAudit = false } = {},
 ) {
   const review = j.review;
   const attempts = (j.repairs ??= []);
@@ -201,6 +201,21 @@ export async function repairShots(
   }
   if (j.shots.some((s) => s.clip || s.remote || s.shortClip))
     throw Error("已有视频提交，禁止覆盖分镜");
+  // An explicit user audit re-looks at still-unverified shots exactly once.
+  // Initial checks (userAudit=false) keep zero extra requests; nothing is
+  // redrawn without a confirmed defect and other warnings stay untouched.
+  if (userAudit && !j.pause && pending.some((w) => w.kind === "unverified")) {
+    const focus = pending.filter((w) => w.kind === "unverified");
+    const result = unique(await check(j, false, h.frame, focus));
+    if (result.some((w) => !focus.some((p) => p.index === w.index)))
+      throw Error("复审返回了范围外镜号，已保留原结果");
+    review.warnings = pending = unique([
+      ...pending.filter((w) => !focus.some((p) => p.index === w.index)),
+      ...result,
+    ]);
+    j.preflight = review;
+    await save(j);
+  }
   for (let round = 1; round <= 2 && confirmed(pending).length && !j.pause; round++) {
     const candidates = [];
     for (const w of confirmed(pending)) {

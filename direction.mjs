@@ -11,9 +11,12 @@ export const rewriteRule =
 // form. Only unambiguous "将X替换为Y" phrasings with a declared swap are
 // rewritten; anything else is left untouched for the strict gate to reject.
 // Never guesses items or relaxes the real mismatch check.
+// Item names are literal data, never regex source: escape metacharacters so
+// names like 水(小瓶)、水+、水[ match verbatim instead of corrupting the pattern.
+const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const editPhrase = (from, to) =>
   new RegExp(
-    "(?:将|把)" + from + "(?:替换|换|改)(?:成|为)" + to + "|" + from + "(?:替换|换|改)(?:成|为)" + to,
+    "(?:将|把)" + literal(from) + "(?:替换|换|改)(?:成|为)" + literal(to) + "|" + literal(from) + "(?:替换|换|改)(?:成|为)" + literal(to),
     "g",
   );
 export function normalizeSwap(plan) {
@@ -24,7 +27,8 @@ export function normalizeSwap(plan) {
     let hit = false;
     for (const k of ["action", "startPose", "endPose"]) {
       if (typeof s[k] !== "string") continue;
-      const next = s[k].replace(editPhrase(from, to), to);
+      // Function replacer: "$&" / "$'" inside the target name stay literal.
+      const next = s[k].replace(editPhrase(from, to), () => to);
       if (next !== s[k]) {
         s[k] = next;
         hit = true;

@@ -704,7 +704,7 @@ export async function match(data, h) {
       if (!dynamic) j.preflight = j.review;
       if (warnings.length) {
         await save(j);
-        await repairShots(j, h, save);
+        await repairShots(j, h, save, { userAudit: op === "audit" });
       }
       if (j.pause) {
         j.state = "paused";

@@ -165,3 +165,32 @@ test("无损归一：明确的替换指令改写为最终形态，真实残留�
   assert.deepEqual(normalizeSwap(real), []);
   assert.equal(swapCheck(real).bad.length, 1);
 });
+test("物品名按字面量归一：正则元字符不再漏改写、不抛错、$插值不回填原物", async () => {
+  const { normalizeSwap } = await import("../direction.mjs");
+  const mk = (from, to, action, cross = true) => ({
+    shots: [{ index: 1, action, startPose: "手持" + to, endPose: to + "静置桌面",
+      swap: { from, to, crossCategory: cross },
+      compat: { status: "yes", basis: "瓶装水可静置" } }],
+  });
+  // 括号/加号/方括号名字：合法指令按字面命中，不再误拦或抛 Invalid regular expression
+  for (const name of ["水(小瓶)", "水+", "水[", "水(", "a.b"]) {
+    const p = mk(name, "矿泉水", "老板将" + name + "替换为矿泉水");
+    assert.deepEqual(normalizeSwap(p), [1], name);
+    assert.equal(p.shots[0].action, "老板矿泉水");
+    assert.deepEqual(swapCheck(p).bad, []);
+  }
+  // to 含 $&：函数替换保持字面量，同品类场景不得回填原物绕过闸门
+  const dollar = mk("可乐", "$&矿泉水", "店员把可乐换成$&矿泉水", false);
+  assert.deepEqual(normalizeSwap(dollar), [1]);
+  assert.equal(dollar.shots[0].action, "店员$&矿泉水");
+  assert.ok(!dollar.shots[0].action.includes("可乐"));
+  assert.deepEqual(swapCheck(dollar).bad, []);
+  // to 含 $'：不得吞掉或复制后文
+  const tail = mk("可乐", "水$'尾", "店员把可乐换成水$'尾，随后微笑", false);
+  normalizeSwap(tail);
+  assert.equal(tail.shots[0].action, "店员水$'尾，随后微笑");
+  // 名字互为前缀时仍只匹配完整声明短语，普通文本不动
+  const plain = mk("水", "矿泉水", "水杯放在矿泉水旁边", false);
+  assert.deepEqual(normalizeSwap(plain), []);
+  assert.equal(plain.shots[0].action, "水杯放在矿泉水旁边");
+});

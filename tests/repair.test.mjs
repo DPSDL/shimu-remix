@@ -307,6 +307,62 @@ test("全部证据不足：零编辑零模型请求，疑点原样保留，人�
   });
   assert.deepEqual(j.review.warnings, []);
 });
+test("用户明确audit：纯unverified真实看图复查一次，不重绘、不清其他警告", async () => {
+  const unclear = [
+    { index: 5, reason: "遮挡看不清", kind: "unverified" },
+    { index: 11, reason: "画面模糊需人工确认", kind: "unverified" },
+  ];
+  const j = job();
+  j.review.warnings = structuredClone(unclear);
+  const focuses = [];
+  await repairShots(j, {}, save, {
+    userAudit: true,
+    edit: async () => assert.fail("不得重绘"),
+    check: async (t, dynamic, frame, focus) => {
+      focuses.push([dynamic, focus.map((x) => x.index)]);
+      // 复查后镜5仍看不清：原样保留
+      return [{ index: 5, reason: "仍看不清", kind: "unverified" }];
+    },
+  });
+  assert.deepEqual(focuses, [[false, [5, 11]]]);
+  assert.deepEqual(j.review.warnings, [
+    { index: 5, reason: "仍看不清", kind: "unverified" },
+  ]);
+  assert.deepEqual(j.shots, job().shots);
+  assert.equal(j.repairs.length, 0);
+  assert.equal(j.preflight, j.review);
+  // 复查只清焦点内的疑点：范围外confirmed照常走既有修复并通过后清除
+  const k = job();
+  k.review.warnings = [
+    { index: 5, reason: "遮挡看不清", kind: "unverified" },
+    { index: 9, reason: "商品仍是旧包装", kind: "confirmed" },
+  ];
+  const kFocus = [];
+  await repairShots(k, {}, save, {
+    userAudit: true,
+    edit: async (t, i) => "new-" + i,
+    check: async (t, d, f, focus) => {
+      kFocus.push(focus.map((x) => x.index));
+      return [];
+    },
+  });
+  assert.deepEqual(kFocus, [[5], [9]]);
+  assert.equal(k.shots[8].anchor, "new-9");
+  assert.deepEqual(k.review.warnings, []);
+  assert.equal(k.shots[4].anchor, "old-5"); // unverified镜未被重绘
+  // 复审返回范围外镜号：拒绝并保留原结果
+  const m = job();
+  m.review.warnings = [{ index: 5, reason: "看不清", kind: "unverified" }];
+  await assert.rejects(
+    repairShots(m, {}, save, {
+      userAudit: true,
+      edit: async () => assert.fail(),
+      check: async () => [{ index: 2, reason: "越界" }],
+    }),
+    /范围外镜号/,
+  );
+  assert.deepEqual(m.review.warnings, [{ index: 5, reason: "看不清", kind: "unverified" }]);
+});
 test("复审把明确错配降级为看不清时不再重绘，保留人工确认标记", async () => {
   const j = job();
   j.review.warnings = [{ index: 5, reason: "商品错误", kind: "confirmed" }];
