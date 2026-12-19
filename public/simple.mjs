@@ -3,6 +3,7 @@ import { mountLibrary } from "./muse-library.mjs";
 const chosenPrompt = mountLibrary(document.querySelector(".muse-entry"));
 const $ = (id) => document.getElementById(id);
 
+for (let s = 5; s < 30; s++) $("segmentMax")?.add(new Option(s + " 秒", s));
 const files = { refs: [], products: [] };
 let gateway;
 function update() {
@@ -120,7 +121,7 @@ async function refresh() {
         " · " +
         (states[j.state] || "读取失败") +
         (j.requests
-          ? " · " + j.shots.length + " 镜 / " + j.requests + " 段"
+          ? " · " + j.shots.length + " 镜 / " + j.requests + " 段" + (j.segmentStarts ? " · 预计 " + j.requests + " 次 Muse 请求" : "")
           : "") +
         " →";
       return a;
@@ -135,7 +136,7 @@ async function refresh() {
       !confirm(
         videoEstimate(ready) + "提交 " +
           ready.reduce((n, j) => n + j.requests, 0) +
-          " 段 Muse 视频，新任务按原片连续动作申请 5–30 秒，旧任务沿用原设置。每条成片另有模型检查和必要的复审，均可能计费。" +
+          " 段 Muse 视频，按各自分段计划申请时长，旧任务沿用原设置。每条成片另有模型检查和必要的复审，均可能计费。" +
           (gateway.plain ? "公网 HTTP 可能泄露密钥和素材。" : "") +
           "继续？",
       )
@@ -174,6 +175,7 @@ async function submitJobs(jobs, op, autoRun = false) {
 $("simple").onsubmit = async (e) => {
   e.preventDefault();
   const reference = chosenPrompt();
+  const segmentMax = Number($("segmentMax")?.value || 30);
   const n = files.refs.length * files.products.length,
     model = $("model").value;
   $("error").textContent = "";
@@ -192,6 +194,7 @@ $("simple").onsubmit = async (e) => {
       const group = await api({
         op: "inspectBatch",
         ...reference,
+        segmentMax,
         video: ref.id,
         photos: products,
         director: true,
@@ -216,7 +219,7 @@ $("simple").onsubmit = async (e) => {
           (autoRun
             ? "检查通过后自动生成，最多 " +
               jobs.reduce((sum, j) => sum + j.count, 0) +
-              " 段 Muse 视频，每段 5–30 秒，完成后检查连贯性。" +
+              " 段 Muse 视频，每段最多 " + segmentMax + " 秒，完成后检查连贯性。" +
               (gateway.plain ? "公网 HTTP 可能泄露密钥与素材。" : "")
             : "仅生成分镜。") +
           "按量计费，请确认有素材与肖像授权。",

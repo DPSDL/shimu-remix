@@ -11,7 +11,7 @@ export function matchUI({ post, page, esc }) {
     busy = false,
     failedCount = 0,
     remainingCount = 0,
-    retryPlan, estimate;
+    retryPlan, estimate, cap;
   const send = (data) => post("/match", JSON.stringify(data));
   function remember(id) {
     banner.hidden = false;
@@ -27,7 +27,8 @@ export function matchUI({ post, page, esc }) {
       n = shots.filter((s) => s.anchor).length,
       failed = shots.filter((s) => s.failed && !s.clip).length;
     retryPlan = j.retryPlan;
-    estimate = j.cutReview && state === "ready" ? videoEstimate([j]) : "";
+    cap = j.segmentMax || 30;
+    estimate = (j.cutReview || j.segmentStarts) && state === "ready" ? videoEstimate([j]) : "";
     failedCount = retryPlan?.failed ?? failed;
     remainingCount = count - done;
     const action = (op, text) =>
@@ -204,7 +205,7 @@ export function matchUI({ post, page, esc }) {
       !confirm(
         estimate + "全片 " +
           total +
-          " 镜，新任务使用 Muse Video 2.0，按原片节奏合并连续动作，每段申请 5–30 秒，旧任务沿用原设置。完成后用剧本模型核对接点。仅提交待生成镜头，明确失败后重试会重新计费。公网 HTTP 网关可能泄露密钥和素材。继续？",
+          " 镜，新任务使用 Muse Video 2.0，按原片节奏合并连续动作，每段申请 " + (cap === 5 ? "5" : "5–" + cap) + " 秒，旧任务沿用原设置。完成后用剧本模型核对接点。仅提交待生成镜头，明确失败后重试会重新计费。公网 HTTP 网关可能泄露密钥和素材。继续？",
       )
     )
       return;
@@ -233,7 +234,7 @@ export function matchUI({ post, page, esc }) {
       (autoRun
         ? "检查通过后自动生成，最多 " +
           j.shots.length +
-          " 段 Muse 视频，每段 5–30 秒，完成后检查连贯性，按量计费。" +
+          " 段 Muse 视频，每段最多 " + (j.segmentMax || 30) + " 秒，完成后检查连贯性，按量计费。" +
           (gateway.plain ? "公网 HTTP 传输可能暴露密钥和素材。" : "")
         : "文字和图片可能计费，暂不调用 Muse。");
     if (!confirm(cost + "请确认拥有素材与肖像使用授权，继续？")) return false;

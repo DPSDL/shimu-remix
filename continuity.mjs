@@ -44,7 +44,94 @@ export function linkShots(j) {
     };
   });
 }
+// Optimize the script model's scene, action and dialogue timeline. Keep
+// every cut, but pay for a new request only when a boundary warrants it.
+export function planSegments(j) {
+  const n = j.shots.length;
+  const maxFrames = 30 * (j.segmentMax ?? 30);
+  const boundaries = new Set();
+  // Long independent scenes need their own starting image. Brief inserts
+  // can share a request with the surrounding action.
+  let run = 0, previous = 0, start = 0;
+  for (let i = 1; i <= n; i++) {
+    run += j.shots[i - 1].frames;
+    if (i < n && j.shots[i].flow.link !== "scene") continue;
+    if (previous >= 240 && run >= 240) boundaries.add(start);
+    previous = run;
+    run = 0;
+    start = i;
+  }
+  const best = Array(n + 1).fill(Infinity);
+  const next = [];
+  best[n] = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    let frames = 0, scenes = 0, cuts = 0, words = 0;
+    for (let end = i + 1; end <= n; end++) {
+      const s = j.shots[end - 1];
+      frames += s.frames;
+      if (frames > maxFrames || (end > i + 1 && boundaries.has(end - 1))) break;
+      if (j.sound !== "source") words += j.plan.shots[end - 1].line?.length || 0;
+      if (end > i + 1) {
+        if (s.flow.link === "scene") scenes++;
+        if (s.flow.link !== "continue") cuts++;
+      }
+      const group = { index: i, items: j.shots.slice(i, end), frames };
+      if (timelineAction(j, group).length > 2000) break;
+      const seconds = frames / 30;
+      const padding = Math.max(5, Math.ceil(seconds)) - seconds;
+      const target = scenes >= 2 || (cuts >= 8 && seconds < 2 * cuts) ? 12 :
+        words > seconds * 4 ? 20 : j.intent?.style === "story" ? 25 : cuts >= 3 ? 16 : 30;
+      const link = j.shots[end]?.flow.link;
+      const cost = best[end] + 100 + padding * 12 + scenes * 10 +
+        Math.max(0, seconds - target) ** 2 +
+        (link === "continue" ? 18 : link === "cut" ? 6 : 0);
+      if (cost < best[i]) {
+        best[i] = cost;
+        next[i] = end;
+      }
+    }
+  }
+  if (!Number.isFinite(best[0])) throw Error("分镜时长或提示词超过生成限制");
+  const starts = [];
+  for (let i = 0; i < n; i = next[i]) starts.push(i);
+  return starts;
+}
+
+function timelineAction(j, group) {
+  let t = 0;
+  return group.items.map((s, k) => {
+    const p = j.plan.shots[group.index + k];
+    const prev = group.items[k - 1]?.flow;
+    const start = t;
+    t += s.frames;
+    const change = !prev || s.flow.scene !== prev.scene;
+    const cue = !prev ? "首镜" : change ? "转场" : s.flow.link === "cut" ? "切镜" : "接续";
+    const place = change ? s.flow.setting.slice(0, 42) + "。" : "";
+    const cast = !prev || s.flow.cast !== prev.cast ? s.flow.cast.slice(0, 32) + "。" : "";
+    const product = p.swap?.to ? "商品：" + p.swap.to.slice(0, 28) + "。" : "";
+    return (start / 30).toFixed(2) + "–" + (t / 30).toFixed(2) + "秒 " +
+      cue + "：" + place + cast + product + p.action +
+      (p.line && j.sound !== "source" ? " 角色自然说出：" + p.line : "");
+  }).join("\n");
+}
+
+// Preserve the initial plan across restarts and explicit failed-group splits.
+function plannedChains(shots, j) {
+  const starts = new Set([...j.segmentStarts, ...(j.retryCuts || [])]);
+  const result = [];
+  shots.forEach((s, index) => {
+    if (starts.has(index)) {
+      if (!index || s.flow.link !== "continue") result.push([]);
+      result.at(-1).push({ index, frames: 0, items: [] });
+    }
+    const group = result.at(-1).at(-1);
+    group.items.push(s);
+    group.frames += s.frames;
+  });
+  return result;
+}
 export function chains(shots, j) {
+  if (j?.segmentStarts) return plannedChains(shots, j);
   const long = j?.videoModel === "muse-video-2.0";
   const result = [];
   for (const [index, s] of shots.entries()) {
@@ -100,6 +187,9 @@ export function retryPlan(j) {
       left += g.items[k - 1].frames;
       const right = g.frames - left;
       if (Math.min(left, right) < 150 || Math.ceil(left / 30) + Math.ceil(right / 30) > total) continue;
+      if (j.segmentStarts && timelineAction(j, {
+        index: g.index + k, items: g.items.slice(k),
+      }).length > 2000) continue;
       const gap = Math.abs(left - right);
       if (!best || gap < best.gap) best = { index: g.index + k, gap };
     }
@@ -108,6 +198,7 @@ export function retryPlan(j) {
   return { cuts, failed, seconds };
 }
 export function groupAction(j, group) {
+  if (j.segmentStarts) return timelineAction(j, group);
   const f = group.items[0].flow;
   const anchor = f ? "同一场景：" + f.setting + "。人物：" + f.cast + "。" : "";
   if (j.intent?.style === "story") {

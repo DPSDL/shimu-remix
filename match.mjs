@@ -3,7 +3,7 @@ import { cameraNote, guidance } from "./public/muse-cues.mjs";
 import { repairShots } from "./repair.mjs";
 import { checkContinuity } from "./ai.mjs";
 import { limit, imageSlot, pool } from "./queue.mjs";
-import { retryPlan, chains, linkShots, groupAction, nextSeed } from "./continuity.mjs";
+import { retryPlan, planSegments, chains, linkShots, groupAction, nextSeed } from "./continuity.mjs";
 const worker = limit(3),
   encoding = limit(1),
   dispatch = limit(3);
@@ -66,6 +66,9 @@ async function save(j) {
 const writes = new Map();
 export async function inspect(input, h, persist = true) {
   const { video, photos, brief = "", model } = input;
+  const segmentMax = input.segmentMax === undefined ? 30 : input.segmentMax;
+  ensure(Number.isInteger(segmentMax) && segmentMax >= 5 && segmentMax <= 30,
+    "每段最长时长必须为 5–30 秒的整数");
   let museReference;
   if (input.musePrompt !== undefined) {
     const { catalog } = await import("./public/muse-catalog.mjs");
@@ -157,6 +160,7 @@ export async function inspect(input, h, persist = true) {
     ...(museReference ? { museReference } : {}),
     ...(dense ? { cutReview: { points, starts: shots.map(s => s.from), done: false } } : {}),
     videoModel: "muse-video-2.0",
+    segmentMax,
     continuity: persist,
     cast,
     sound,
@@ -383,6 +387,8 @@ export async function prepare(
       }
       if (j.continuity) linkShots({ ...j, plan: result });
       j.plan = result;
+      if (j.continuity && j.videoModel === "muse-video-2.0")
+        j.segmentStarts = planSegments(j);
       const groups = chains(j.shots, j).flat();
       j.requests = groups.length;
       if (j.cutReview) j.unitPrice = museConfig().unitPrice;
@@ -441,9 +447,12 @@ export async function animate(
                 j.ratio > 1.2 ? "16:9" : j.ratio > 0.85 ? "1:1" : "9:16",
               seconds: requestSeconds(j, group),
               videoModel: j.videoModel,
+              timeline: !!j.segmentStarts && group.items.length > 1,
               director: j.intent?.style === "story",
               brief:
-                (j.intent?.style === "story"
+                (j.segmentStarts && group.items.length > 1
+                  ? "按时间线切换景别和场景，严格保持人物身份、音色、商品外观与动作衔接，在前"
+                  : j.intent?.style === "story"
                   ? "参考首帧建立人物和场景。保持角色服装、音色、视线、商品和手持状态连续，按剧情自然表演，在前"
                   : "从首帧立即开始动作。保持同一主体、商品、环境及机位关系，在前") +
                 (j.videoModel === "muse-video-2.0"
@@ -459,6 +468,10 @@ export async function animate(
                   : "商品：" + j.brief),
               action: groupAction(j, group),
             };
+            if (task.timeline) {
+              const pose = "起幅：" + s.flow.start + "。落幅：" + group.items.at(-1).flow.end + "。";
+              if (task.brief.length + pose.length <= 2000) task.brief += pose;
+            }
             if (!s.remote && j.cast === "auto" && group.items.some((_, k) => {
               const w = j.plan.shots[i + k].swap;
               return w?.from && w.to && w.from !== w.to;

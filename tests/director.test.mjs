@@ -4,12 +4,14 @@ import { readFile } from "node:fs/promises";
 import * as direction from "../direction.mjs";
 import { chains, linkShots, groupAction } from "../continuity.mjs";
 import { makePayload } from "../muse.mjs";
-test("创作表单只保留参考片、照片与制片模型", async () => {
+test("单条与批量都提供默认自动的每段时长上限", async () => {
   for (const page of ["index", "factory"]) {
     const form = (await readFile("public/" + page + ".html", "utf8")).match(
       /<form[\s\S]+?<\/form>/,
     )[0];
-    assert.equal((form.match(/<select/g) || []).length, 1);
+    assert.equal((form.match(/<select/g) || []).length, 2);
+    assert.match(form, /id="segmentMax"[^>]*><option value="30">自动/);
+    assert.match(form, /select id="model"/);
     assert.equal((form.match(/<input/g) || []).length, 2);
     assert.match(form, /人物/);
   }

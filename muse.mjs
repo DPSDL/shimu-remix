@@ -61,7 +61,7 @@ export function mediaUrl(base, path) {
   return url;
 }
 export function makePayload(
-  { action, brief, seconds, scene, line, frameMode, videoModel, director },
+  { action, brief, seconds, scene, line, frameMode, videoModel, director, timeline },
   image,
 ) {
   if (
@@ -84,7 +84,9 @@ export function makePayload(
     duration: Math.max(5, Math.ceil(seconds)),
     image,
     prompt: [
-      director===true && scene && videoModel==="muse-video-2.0"
+      timeline === true && scene && videoModel === "muse-video-2.0"
+        ? "首帧为第一镜起点。按秒数顺序完成各镜动作和运镜，只在标记的切镜或转场处剪切。中文对白口型同步，不朗读说明，禁止拼图、字幕、水印。"
+        : director===true && scene && videoModel==="muse-video-2.0"
         ? "以附图作为剧情起点。自主安排同场景内的反打、人物反应与商品特写，保持空间关系、身份与连续动作，中文对白口型同步。禁止拼图、字幕、水印。"
         : scene && frameMode
         ? "使用附图作首帧，保持人物身份、服装、机位与构图，按指定动作幅度连贯表演一个完整镜头。禁止字幕、拼图、切镜或增加人物，保留动作原声。"

@@ -802,6 +802,9 @@ dialog p,
     min-width: 60px;
   }
 }
+.segment-cap { display: inline-flex; align-items: center; margin: 5px 0 5px 12px; }
+@media (max-width: 760px) { .segment-cap { margin-left: 0; } }
+#segmentMax,
 #model {
   font: inherit;
   font-size: 14px;

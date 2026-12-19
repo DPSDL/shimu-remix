@@ -280,6 +280,7 @@ test("智能导演从第二张提取主角，首帧检查后后台提交，多�
           await match(
             {
               op: "inspectBatch",
+              segmentMax: 12,
               video,
               model: "gpt-test",
               photos: [photo],
@@ -296,6 +297,8 @@ test("智能导演从第二张提取主角，首帧检查后后台提交，多�
       if (["paused", "review", "ready"].includes(j.state)) break;
     }
     assert.equal(j.state, expected, j.error);
+    assert.deepEqual(j.segmentStarts, [0]);
+    assert.equal(j.segmentMax, blocked ? 30 : 12);
     assert.equal(j.sound, "natural");
     assert.match(
       edits.at(-1),

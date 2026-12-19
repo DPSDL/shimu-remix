@@ -228,11 +228,14 @@ test("无失败镜头走 generate，原确认文案不变", async () => {
 });
 test("仅完整有效的请求时长展示汇总", async () => {
   for (const requestSeconds of [[5, 12], [5, null], [5]]) {
-    const t = setup({ ...makeJob(), requestSeconds, requests: 2 }, []);
+    const t = setup({ ...makeJob(), segmentStarts: [0,1], requestSeconds, requests: 2 }, []);
     try {
       await t.flush();
       const html = t.els.get("#mvAssets").innerHTML;
-      if (requestSeconds[1]) assert.match(html, /共 17 秒/);
+      if (requestSeconds[1]) {
+        assert.match(html, /共 17 秒/);
+        assert.match(html, /合并 2 段 → 预计 2 次 Muse 请求/);
+      }
       else assert.doesNotMatch(html, /申请时长/);
     } finally { t.restore(); }
   }

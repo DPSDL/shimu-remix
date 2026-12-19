@@ -201,6 +201,7 @@ async function job(fn) {
 }
 
 const modelChoice = $("#model");
+for (let s = 5; s < 30; s++) $("#segmentMax")?.add(new Option(s + " 秒", s));
 let gateway = {},
   paused = false;
 const pendingKey = "shimu-muse-job";
@@ -341,6 +342,7 @@ function confirmTransport() {
 async function make() {
   const reference = chosenPrompt();
   const model = modelChoice.value;
+  const segmentMax = Number($("#segmentMax")?.value || 30);
   if (!model) throw Error("暂无可用制片模型");
   const steps = ["素材上传中，提交后即可关页", "提交后台任务"];
   progress(steps, 0);
@@ -354,6 +356,7 @@ async function make() {
     {
       ...reference,
       director: true,
+      segmentMax,
       video: source.id,
       photos,
       model,
