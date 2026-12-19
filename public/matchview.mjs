@@ -74,7 +74,10 @@ export function stageInfo(j) {
         : "AI 自动检查人物、商品和动作，仅修复有差异的分镜。";
     if (j.review?.warnings?.length && !j.review.dynamic) {
       title = "AI 正在修复与复审分镜";
-      next = "仅处理标记的镜头，每镜最多修复两次。通过后继续原计划。";
+      const attempts = j.repairs || [];
+      const returned = attempts.filter((a) => a.anchor).length;
+      const sent = attempts.filter((a) => a.status === "sent").length;
+      next = `已收到 ${returned} 张修复图，${sent} 次提交待返回。每镜最多修复两次，通过复审后才替换。`;
     }
   } else if (state === "generating") {
     title = "正在生成视频";

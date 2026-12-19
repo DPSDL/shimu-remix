@@ -2,7 +2,7 @@ import { reviewCuts } from "./smart-cuts.mjs";
 import { cameraNote, guidance } from "./public/muse-cues.mjs";
 import { repairShots } from "./repair.mjs";
 import { checkContinuity } from "./ai.mjs";
-import { limit } from "./queue.mjs";
+import { limit, imageSlot, pool } from "./queue.mjs";
 import { retryPlan, chains, linkShots, groupAction, nextSeed } from "./continuity.mjs";
 const worker = limit(3),
   encoding = limit(1),
@@ -45,24 +45,7 @@ export function timeline(duration, points) {
   }
   return list;
 }
-export async function pool(items, count, fn, stop = () => false) {
-  let cursor = 0,
-    failure;
-  async function worker() {
-    while (cursor < items.length && !stop() && !failure) {
-      const item = items[cursor++];
-      try {
-        await fn(item);
-      } catch (e) {
-        failure = e;
-      }
-    }
-  }
-  await Promise.all(
-    Array.from({ length: Math.min(count, items.length) }, worker),
-  );
-  if (failure) throw failure;
-}
+export { pool };
 const jobfile = (id) => ".data/match-" + id + ".json";
 async function save(j) {
   const f = jobfile(j.id);
@@ -186,6 +169,36 @@ export async function inspect(input, h, persist = true) {
   if (persist) await save(j);
   return j;
 }
+// Wait for the same first scene/cast references as sequential editing.
+// A partially saved sheet must finish before its anchors can be references.
+export async function runSheets(stages, j, edit) {
+  const pending = new Set(stages);
+  while (pending.size && !j.pause) {
+    const waiting = new Set([...pending].map((x) => x.i));
+    const ready = [...pending].filter(({ group, i }) => {
+      if (!j.continuity) return true;
+      const prior = j.shots.slice(0, i * 4);
+      return group.every((shot) =>
+        ["scene", "cast"].every((key) => {
+          const first = prior.findIndex((x) => x.flow[key] === shot.flow[key]);
+          return first < 0 || !waiting.has(Math.floor(first / 4));
+        }),
+      );
+    });
+    let failed = false;
+    const stop = () => failed || j.pause;
+    await pool(ready, 2, (stage) => imageSlot(async () => {
+      if (stop()) return;
+      try {
+        await edit(stage);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }), stop);
+    for (const stage of ready) pending.delete(stage);
+  }
+}
 export async function prepare(
   j,
   h,
@@ -223,100 +236,93 @@ export async function prepare(
     const stages = groups
       .map((group, i) => ({ group, i }))
       .filter(({ group }) => group.some((s) => !s.anchor));
-    const edits = async () =>
-      pool(
-        stages,
-        j.continuity ? 1 : 2,
-        async ({ group, i }) => {
-          const file = (sheets || dir) + "/sheet" + i + ".jpg",
-            edited = dir + "/out" + i + ".png";
-          const pick = group.map((s) => "eq(n," + s.keys[0] + ")").join("+");
-          if (!sheets || sourceOnly)
-            await ff(
-              ...h.input(h.media(j.video)),
-              "-vf",
-              "fps=30,select='" +
-                pick +
-                "'," +
-                fit +
-                ",tpad=stop_mode=clone:stop=3,tile=2x2",
-              "-frames:v",
-              "1",
-              "-q:v",
-              "2",
-              file,
-            );
-          if (sourceOnly) return;
-          const guides = [];
-          if (j.continuity && i) {
-            const prior = j.shots.slice(0, i * 4).filter((s) => s.anchor);
-            for (const s of group) {
-              const scene = prior.find((x) => x.flow.scene === s.flow.scene);
-              const actor = prior.find((x) => x.flow.cast === s.flow.cast);
-              for (const ref of [scene, actor]) {
-                if (
-                  ref &&
-                  guides.length < 4 &&
-                  !guides.some((g) => g.path === h.media(ref.anchor))
-                )
-                  guides.push({
-                    path: h.media(ref.anchor),
-                    label:
-                      "scene " +
-                      ref.flow.scene +
-                      " / " +
-                      ref.flow.cast +
-                      " / " +
-                      ref.flow.setting,
-                  });
-              }
+    const edits = async () => {
+      if (!stages.length) return;
+      if (!sheets || sourceOnly) {
+        const pick = j.shots.map((s) => "eq(n," + s.keys[0] + ")").join("+");
+        // Keep absolute sheet numbers even when resuming a partially saved job.
+        await ff(
+          ...h.input(h.media(j.video)),
+          "-vf",
+          "fps=30,select='" + pick + "'," + fit + ",tpad=stop_mode=clone:stop=3,tile=2x2",
+          "-frames:v", String(groups.length),
+          "-fps_mode", "passthrough", "-start_number", "0",
+          "-q:v", "2", (sheets || dir) + (groups.length === 1 ? "/sheet0.jpg" : "/sheet%d.jpg"),
+        );
+      }
+      if (sourceOnly) return;
+      await runSheets(stages, j, async ({ group, i }) => {
+        const file = (sheets || dir) + "/sheet" + i + ".jpg",
+          edited = dir + "/out" + i + ".png";
+        const guides = [];
+        if (j.continuity && i) {
+          const prior = j.shots.slice(0, i * 4).filter((s) => s.anchor);
+          for (const s of group) {
+            const scene = prior.find((x) => x.flow.scene === s.flow.scene);
+            const actor = prior.find((x) => x.flow.cast === s.flow.cast);
+            for (const ref of [scene, actor]) {
+              if (
+                ref &&
+                guides.length < 4 &&
+                !guides.some((g) => g.path === h.media(ref.anchor))
+              )
+                guides.push({
+                  path: h.media(ref.anchor),
+                  label:
+                    "scene " +
+                    ref.flow.scene +
+                    " / " +
+                    ref.flow.cast +
+                    " / " +
+                    ref.flow.setting,
+                });
             }
           }
-          const context = group
-            .map((s, k) => {
-              const plan = j.plan?.shots[j.shots.indexOf(s)];
-              return plan
-                ? k +
-                    1 +
-                    ". " +
-                    (s.flow ? JSON.stringify(s.flow) : "") +
-                    plan.source +
-                    " " +
-                    plan.action
-                : "";
-            })
-            .join("\n");
-          await replaceSheet(
-            file,
-            products,
-            j.brief,
-            edited,
-            "2×2",
-            j.intent || j.cast,
-            context,
-            guides,
+        }
+        const context = group
+          .map((s, k) => {
+            const plan = j.plan?.shots[j.shots.indexOf(s)];
+            return plan
+              ? k +
+                  1 +
+                  ". " +
+                  (s.flow ? JSON.stringify(s.flow) : "") +
+                  plan.source +
+                  " " +
+                  plan.action
+              : "";
+          })
+          .join("\n");
+        await replaceSheet(
+          file,
+          products,
+          j.brief,
+          edited,
+          "2×2",
+          j.intent || j.cast,
+          context,
+          guides,
+        );
+        const w = Math.round(Math.min(512, 768 * j.ratio) / 2) * 2,
+          height = Math.round(Math.min(768, 512 / j.ratio) / 2) * 2;
+        for (const [k, s] of group.entries()) {
+          const id = uid("jpg");
+          await ff(
+            ...h.input(edited),
+            "-vf",
+            `scale=1024:1536,crop=512:768:${(k % 2) * 512}:${Math.floor(k / 2) * 768},crop=${w}:${height}`,
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            h.media(id),
           );
-          const w = Math.round(Math.min(512, 768 * j.ratio) / 2) * 2,
-            height = Math.round(Math.min(768, 512 / j.ratio) / 2) * 2;
-          for (const [k, s] of group.entries()) {
-            const id = uid("jpg");
-            await ff(
-              ...h.input(edited),
-              "-vf",
-              `scale=1024:1536,crop=512:768:${(k % 2) * 512}:${Math.floor(k / 2) * 768},crop=${w}:${height}`,
-              "-frames:v",
-              "1",
-              "-q:v",
-              "2",
-              h.media(id),
-            );
-            s.anchor = id;
-            s.stage = "已换品";
-          }
-          await checkpoint(j);
-        },
-        () => j.pause,
-      );
+          s.anchor = id;
+          s.stage = "已换品";
+        }
+        await checkpoint(j);
+      });
+    };
     const plan = async () => {
       if (j.plan) return;
       const frames = j.shots.map((s) => s.keys);

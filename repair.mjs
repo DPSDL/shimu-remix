@@ -1,3 +1,4 @@
+import { imageSlot, pool } from "./queue.mjs";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { editGrid } from "./anchors.mjs";
@@ -62,31 +63,42 @@ async function panel(j, source, reason, h, index, w, height) {
   };
 }
 
-export async function redraw(j, index, reason, h) {
+// The reference and products are immutable across both review rounds.
+export async function repairInputs(j, h, dir) {
+  const ff = (...args) => h.run("ffmpeg", ["-v", "error", "-y", ...args]);
+  const w = Math.round(Math.min(512, 768 * j.ratio) / 2) * 2;
+  const height = Math.round(Math.min(768, 512 / j.ratio) / 2) * 2;
+  const frames = [...new Set(j.review.warnings
+    .filter((x) => x.kind !== "unverified")
+    .map((x) => j.shots[x.index - 1].keys[0]))].sort((a, b) => a - b);
+  const pick = frames.map((n) => "eq(n," + n + ")").join("+");
+  await ff(
+    ...h.input(h.media(j.video)),
+    "-vf", `fps=30,select='${pick}',scale=${w * 2}:${height * 2}`,
+    "-frames:v", String(frames.length), "-fps_mode", "passthrough",
+    "-q:v", "2", dir + "/source%d.jpg",
+  );
+  const products = [];
+  for (const photo of j.photos) {
+    const path = dir + "/product" + products.length + ".jpg";
+    await ff(...h.input(h.media(photo)), "-vf", "scale=768:-2",
+      "-frames:v", "1", "-q:v", "2", path);
+    products.push(path);
+  }
+  const source = (s) => dir + "/source" + (frames.indexOf(s.keys[0]) + 1) + ".jpg";
+  return { w, height, source, products };
+}
+
+export async function redraw(j, index, reason, h, inputs) {
   const s = j.shots[index - 1];
   const dir = await mkdtemp(".data/repair-");
   const ff = (...args) => h.run("ffmpeg", ["-v", "error", "-y", ...args]);
-  const source = dir + "/source.jpg";
   const first = dir + "/first.jpg",
     out = dir + "/edit.png";
-  const w = Math.round(Math.min(512, 768 * j.ratio) / 2) * 2;
-  const height = Math.round(Math.min(768, 512 / j.ratio) / 2) * 2;
   try {
-    await ff(
-      ...h.input(h.media(j.video)),
-      "-vf",
-      "fps=30,select='eq(n," +
-        s.keys[0] +
-        ")',scale=" +
-        w * 2 +
-        ":" +
-        height * 2,
-      "-frames:v",
-      "1",
-      "-q:v",
-      "2",
-      source,
-    );
+    const assets = inputs || await repairInputs(j, h, dir);
+    const { w, height, products } = assets;
+    const source = assets.source(s);
     const {
       x,
       y,
@@ -107,21 +119,7 @@ export async function redraw(j, index, reason, h) {
       "2",
       first,
     );
-    const files = [first];
-    for (const photo of j.photos) {
-      const p = dir + "/" + files.length + ".jpg";
-      await ff(
-        ...h.input(h.media(photo)),
-        "-vf",
-        "scale=768:-2",
-        "-frames:v",
-        "1",
-        "-q:v",
-        "2",
-        p,
-      );
-      files.push(p);
-    }
+    const files = [first, ...products];
     const prev = j.shots[index - 2];
     const guides = [];
     if (prev?.flow?.scene === s.flow.scene && pw === w && ph === height) {
@@ -174,11 +172,28 @@ export async function redraw(j, index, reason, h) {
 
 // An edit gets a durable receipt before dispatch. Never replay an ambiguous
 // submission or edit a neighbour just because it shared a contact sheet.
-export async function repairShots(
+export async function repairShots(j, h, save, options = {}) {
+  let dir, inputs;
+  async function prepareInputs() {
+    if (!dir) {
+      dir = await mkdtemp(".data/repair-inputs-");
+      inputs = await repairInputs(j, h, dir);
+    }
+    return inputs;
+  }
+  try {
+    return await runRepairs(j, h, save, options, prepareInputs);
+  } finally {
+    if (dir) await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function runRepairs(
   j,
   h,
   save,
-  { edit = redraw, check = checkContinuity, userAudit = false } = {},
+  { edit = redraw, check = checkContinuity, userAudit = false },
+  prepareInputs,
 ) {
   const review = j.review;
   const attempts = (j.repairs ??= []);
@@ -217,25 +232,44 @@ export async function repairShots(
     await save(j);
   }
   for (let round = 1; round <= 2 && confirmed(pending).length && !j.pause; round++) {
-    const candidates = [];
-    for (const w of confirmed(pending)) {
-      if (j.pause) return;
+    const issues = confirmed(pending);
+    const needsEdit = ({ index }) => {
+      const prior = attempts.filter((a) => a.index === index);
+      return prior.length < 2 && prior.every((a) => a.status === "rejected");
+    };
+    const assets = edit === redraw && issues.some(needsEdit) ? await prepareInputs() : null;
+    const results = new Map();
+    let stopped = false;
+    const stop = () => j.pause || stopped;
+    await pool(issues, 3, (w) => imageSlot(async () => {
+      if (stop()) return;
       const s = j.shots[w.index - 1];
       const prior = attempts.filter((a) => a.index === w.index);
       if (prior.some((a) => a.status === "passed" || a.status === "sent"))
-        continue;
+        return;
       let a = prior.find((a) => a.status === "candidate");
       if (!a) {
-        if (prior.length >= 2) continue;
+        if (prior.length >= 2) return;
         a = { ...w, original: s.anchor, status: "sent" };
         attempts.push(a);
-        await save(j);
-        a.anchor = await edit(j, w.index, w.reason, h);
-        a.status = "candidate";
-        await save(j);
+        try {
+          await save(j);
+          if (stop()) {
+            attempts.splice(attempts.indexOf(a), 1);
+            await save(j);
+            return;
+          }
+          a.anchor = await edit(j, w.index, w.reason, h, assets);
+          a.status = "candidate";
+          await save(j);
+        } catch (error) {
+          stopped = true;
+          throw error;
+        }
       }
-      candidates.push(a);
-    }
+      results.set(w.index, a);
+    }), stop);
+    const candidates = issues.map((w) => results.get(w.index)).filter(Boolean);
     if (j.pause) return;
     if (!candidates.length) {
       // A user-initiated recheck may clear false positives, never issue fresh edits.

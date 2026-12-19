@@ -167,11 +167,10 @@ async function post(path, body, headers = {}) {
   if (!r.ok) throw Error(await r.text());
   return r.json();
 }
-async function upload(f, detect = false) {
+async function upload(f) {
   const data = await post(
     "/upload?ext=" +
-      encodeURIComponent(f.name.split(".").pop().toLowerCase()) +
-      (detect ? "&detect=1" : ""),
+      encodeURIComponent(f.name.split(".").pop().toLowerCase()),
     f,
   );
   return { ...data, name: f.name };
@@ -346,7 +345,7 @@ async function make() {
   const steps = ["素材上传中，提交后即可关页", "提交后台任务"];
   progress(steps, 0);
   const [source, ...pics] = await Promise.all([
-    upload(ref, true),
+    upload(ref),
     ...goods.map((f) => upload(f)),
   ]);
   progress(steps, 1);

@@ -197,3 +197,24 @@ export async function queue(dir, execute, concurrency = 3) {
     return view(j);
   };
 }
+
+// Shared across single and batch jobs, including manual audits.
+export const imageSlot = limit(3);
+export async function pool(items, count, fn, stop = () => false) {
+  let cursor = 0,
+    failure;
+  async function worker() {
+    while (cursor < items.length && !stop() && !failure) {
+      const item = items[cursor++];
+      try {
+        await fn(item);
+      } catch (e) {
+        failure = e;
+      }
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(count, items.length) }, worker),
+  );
+  if (failure) throw failure;
+}
